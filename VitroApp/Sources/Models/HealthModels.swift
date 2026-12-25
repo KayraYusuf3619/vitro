@@ -52,6 +52,37 @@ struct BandDeviceInfo: Codable, Equatable {
     var autoSpO2Monitoring: Bool = false
     var autoTempMonitoring: Bool = false
     var wearDetectionEnabled: Bool = false
+    var ecgType: Int = 11
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case name, macAddress, firmwareVersion, deviceNumber
+        case batteryPercent, batteryLevel, powerMode, isLowVoltage
+        case rssi, lastSyncDate
+        case autoHRMonitoring, autoHRVMonitoring, autoSpO2Monitoring, autoTempMonitoring
+        case wearDetectionEnabled, ecgType
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "VITRO"
+        macAddress = try c.decodeIfPresent(String.self, forKey: .macAddress) ?? ""
+        firmwareVersion = try c.decodeIfPresent(String.self, forKey: .firmwareVersion) ?? "—"
+        deviceNumber = try c.decodeIfPresent(Int.self, forKey: .deviceNumber) ?? 0
+        batteryPercent = try c.decodeIfPresent(Int.self, forKey: .batteryPercent)
+        batteryLevel = try c.decodeIfPresent(Int.self, forKey: .batteryLevel)
+        powerMode = try c.decodeIfPresent(BandPowerMode.self, forKey: .powerMode) ?? .unknown
+        isLowVoltage = try c.decodeIfPresent(Bool.self, forKey: .isLowVoltage) ?? false
+        rssi = try c.decodeIfPresent(Int.self, forKey: .rssi) ?? 0
+        lastSyncDate = try c.decodeIfPresent(Date.self, forKey: .lastSyncDate)
+        autoHRMonitoring = try c.decodeIfPresent(Bool.self, forKey: .autoHRMonitoring) ?? false
+        autoHRVMonitoring = try c.decodeIfPresent(Bool.self, forKey: .autoHRVMonitoring) ?? false
+        autoSpO2Monitoring = try c.decodeIfPresent(Bool.self, forKey: .autoSpO2Monitoring) ?? false
+        autoTempMonitoring = try c.decodeIfPresent(Bool.self, forKey: .autoTempMonitoring) ?? false
+        wearDetectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .wearDetectionEnabled) ?? false
+        ecgType = try c.decodeIfPresent(Int.self, forKey: .ecgType) ?? 11
+    }
 }
 
 struct HeartRateSample: Identifiable, Codable, Equatable {
@@ -330,4 +361,187 @@ enum DateKeyFormatter {
         df.dateFormat = "EEE, MMM d"
         return df.string(from: target).uppercased()
     }
+}
+
+// MARK: - ECG Models
+
+enum ECGRhythmClassification: String, Codable, CaseIterable {
+    case sinusRhythm = "Sinus Rhythm"
+    case bradycardia = "Low Heart Rate"
+    case tachycardia = "Elevated Heart Rate"
+    case inconclusive = "Inconclusive"
+
+    var shortBadge: String {
+        switch self {
+        case .sinusRhythm: return "SINUS RHYTHM"
+        case .bradycardia: return "LOW HR (<50)"
+        case .tachycardia: return "HIGH HR (>100)"
+        case .inconclusive: return "INCONCLUSIVE"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .sinusRhythm:
+            return "Heart rate between 50–100 BPM with a steady recording."
+        case .bradycardia:
+            return "Average heart rate fell below 50 BPM during the recording."
+        case .tachycardia:
+            return "Average heart rate rose above 100 BPM during the recording."
+        case .inconclusive:
+            return "Signal duration or electrode contact was insufficient for rhythm estimation."
+        }
+    }
+}
+
+struct ECGRecording: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var timestamp: Date = Date()
+    var durationSeconds: Int
+    var samplingRateHz: Int
+    var averageBPM: Int
+    var hrvMs: Int?
+    var respiratoryRate: Int?
+    var qtcMs: Int?
+    var classification: ECGRhythmClassification
+    var waveformMillivolts: [Double]
+    var notes: String = ""
+}
+
+// MARK: - Smart Alarm Models
+
+struct VitroAlarm: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var bandAlarmId: Int
+    var hour: Int
+    var minute: Int
+    var isEnabled: Bool = true
+    /// 1 = Monday ... 7 = Sunday; empty = one-time alarm
+    var repeatWeekdays: Set<Int> = []
+    var label: String = "Vitro Alarm"
+    var syncToBand: Bool = true
+    var syncToIOS: Bool = true
+    var syncedToBandAt: Date? = nil
+
+    var timeString: String {
+        String(format: "%02d:%02d", max(0, min(23, hour)), max(0, min(59, minute)))
+    }
+
+    /// Veepoo/VITRO 0xB9 repeat mask: bit 0 = Mon (0x01) ... bit 6 = Sun (0x40).
+    var repeatMask: UInt8 {
+        var mask: UInt8 = 0
+        for day in repeatWeekdays where (1...7).contains(day) {
+            mask |= (1 << UInt8(day - 1))
+        }
+        return mask
+    }
+
+    static func weekdays(fromMask mask: UInt8) -> Set<Int> {
+        var days: Set<Int> = []
+        for bit in 0..<7 where (mask & (1 << UInt8(bit))) != 0 {
+            days.insert(bit + 1)
+        }
+        return days
+    }
+
+    var repeatSummary: String {
+        let sorted = repeatWeekdays.sorted()
+        if sorted.isEmpty { return "Once" }
+        if sorted == [1, 2, 3, 4, 5, 6, 7] { return "Every Day" }
+        if sorted == [1, 2, 3, 4, 5] { return "Weekdays" }
+        if sorted == [6, 7] { return "Weekends" }
+        let names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        return sorted.compactMap { (1...7).contains($0) ? names[$0 - 1] : nil }.joined(separator: ", ")
+    }
+}
+
+// MARK: - AI Coach Models
+
+enum AIProvider: String, Codable, CaseIterable, Identifiable {
+    case gemini
+    case openai
+    case anthropic
+    case groq
+    case openrouter
+    case custom
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .gemini: return "Google Gemini"
+        case .openai: return "OpenAI"
+        case .anthropic: return "Anthropic Claude"
+        case .groq: return "Groq"
+        case .openrouter: return "OpenRouter"
+        case .custom: return "Custom OpenAI-Compatible"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .gemini: return "GEMINI"
+        case .openai: return "OPENAI"
+        case .anthropic: return "CLAUDE"
+        case .groq: return "GROQ"
+        case .openrouter: return "OPENROUTER"
+        case .custom: return "CUSTOM"
+        }
+    }
+
+    var defaultModel: String {
+        switch self {
+        case .gemini: return "gemini-2.5-flash"
+        case .openai: return "gpt-4o-mini"
+        case .anthropic: return "claude-3-5-haiku-latest"
+        case .groq: return "llama-3.3-70b-versatile"
+        case .openrouter: return "google/gemini-2.5-flash"
+        case .custom: return "gpt-4o-mini"
+        }
+    }
+
+    var defaultBaseURL: String {
+        switch self {
+        case .gemini: return "https://generativelanguage.googleapis.com/v1beta/models"
+        case .openai: return "https://api.openai.com/v1/chat/completions"
+        case .anthropic: return "https://api.anthropic.com/v1/messages"
+        case .groq: return "https://api.groq.com/openai/v1/chat/completions"
+        case .openrouter: return "https://openrouter.ai/api/v1/chat/completions"
+        case .custom: return "https://api.openai.com/v1/chat/completions"
+        }
+    }
+
+    var apiKeyPlaceholder: String {
+        switch self {
+        case .gemini: return "AIza..."
+        case .openai: return "sk-..."
+        case .anthropic: return "sk-ant-..."
+        case .groq: return "gsk_..."
+        case .openrouter: return "sk-or-..."
+        case .custom: return "Bearer API Key"
+        }
+    }
+
+    var recommendedModels: [String] {
+        switch self {
+        case .gemini: return ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
+        case .openai: return ["gpt-4o-mini", "gpt-4o", "o4-mini"]
+        case .anthropic: return ["claude-3-5-haiku-latest", "claude-sonnet-4-20250514"]
+        case .groq: return ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+        case .openrouter: return ["google/gemini-2.5-flash", "openai/gpt-4o-mini", "anthropic/claude-3.5-haiku"]
+        case .custom: return ["gpt-4o-mini"]
+        }
+    }
+}
+
+struct CoachMessage: Identifiable, Codable, Equatable {
+    enum Role: String, Codable {
+        case user
+        case assistant
+    }
+
+    var id: UUID = UUID()
+    var role: Role
+    var content: String
+    var timestamp: Date = Date()
 }

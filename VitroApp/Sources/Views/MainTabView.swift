@@ -5,7 +5,7 @@ enum VitroTab: Int, CaseIterable, Identifiable {
     case sleep
     case recovery
     case strain
-    case device
+    case coach
 
     var id: Int { rawValue }
 
@@ -15,7 +15,7 @@ enum VitroTab: Int, CaseIterable, Identifiable {
         case .sleep: return "SLEEP"
         case .recovery: return "RECOVERY"
         case .strain: return "STRAIN"
-        case .device: return "BAND"
+        case .coach: return "COACH"
         }
     }
 
@@ -25,7 +25,7 @@ enum VitroTab: Int, CaseIterable, Identifiable {
         case .sleep: return "moon.stars.fill"
         case .recovery: return "waveform.path.ecg"
         case .strain: return "flame.fill"
-        case .device: return "dot.radiowaves.left.and.right"
+        case .coach: return "sparkles"
         }
     }
 }
@@ -33,10 +33,15 @@ enum VitroTab: Int, CaseIterable, Identifiable {
 struct MainTabView: View {
     @ObservedObject var store: LocalHealthStore
     @ObservedObject var ble: VitroBLEManager
+    @ObservedObject var coach: AICoachService
+    @ObservedObject var alarmSync: IOSAlarmSyncManager
 
     @State private var selectedTab: VitroTab = .home
     @State private var showDeviceSheet = false
     @State private var showProfileSheet = false
+    @State private var showECG = false
+    @State private var showAlarms = false
+    @State private var pendingCoachPrompt: String? = nil
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -48,21 +53,29 @@ struct MainTabView: View {
                         ble: ble,
                         onSelectTab: { selectedTab = $0 },
                         onOpenDevice: { showDeviceSheet = true },
-                        onOpenProfile: { showProfileSheet = true }
+                        onOpenProfile: { showProfileSheet = true },
+                        onOpenECG: { showECG = true },
+                        onOpenAlarms: { showAlarms = true }
                     )
                 case .sleep:
-                    SleepView(store: store, ble: ble, onOpenDevice: { showDeviceSheet = true })
+                    SleepView(
+                        store: store,
+                        ble: ble,
+                        onOpenDevice: { showDeviceSheet = true },
+                        onOpenAlarms: { showAlarms = true }
+                    )
                 case .recovery:
                     RecoveryView(store: store, ble: ble, onOpenDevice: { showDeviceSheet = true })
                 case .strain:
                     StrainView(store: store, ble: ble, onOpenDevice: { showDeviceSheet = true })
-                case .device:
-                    HomeView(
+                case .coach:
+                    CoachView(
                         store: store,
                         ble: ble,
-                        onSelectTab: { selectedTab = $0 },
+                        coach: coach,
+                        pendingPrompt: $pendingCoachPrompt,
                         onOpenDevice: { showDeviceSheet = true },
-                        onOpenProfile: { showProfileSheet = true }
+                        onOpenECG: { showECG = true }
                     )
                 }
             }
@@ -72,25 +85,51 @@ struct MainTabView: View {
         }
         .background(WhoopTheme.bgPrimary.ignoresSafeArea())
         .sheet(isPresented: $showDeviceSheet) {
-            DeviceSheetView(store: store, ble: ble)
+            DeviceSheetView(
+                store: store,
+                ble: ble,
+                onOpenECG: {
+                    showDeviceSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        showECG = true
+                    }
+                },
+                onOpenAlarms: {
+                    showDeviceSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        showAlarms = true
+                    }
+                }
+            )
         }
         .sheet(isPresented: $showProfileSheet) {
             ProfileSheetView(store: store)
+        }
+        .sheet(isPresented: $showAlarms) {
+            AlarmManagerView(store: store, ble: ble, alarmSync: alarmSync)
+        }
+        .fullScreenCover(isPresented: $showECG) {
+            ECGView(
+                store: store,
+                ble: ble,
+                onAskCoach: { prompt in
+                    pendingCoachPrompt = prompt
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        selectedTab = .coach
+                    }
+                }
+            )
         }
     }
 
     private var customTabBar: some View {
         HStack(spacing: 0) {
             ForEach(VitroTab.allCases) { tab in
-                let isSelected = (tab != .device && selectedTab == tab)
+                let isSelected = (selectedTab == tab)
                 Button {
                     WhoopTheme.hapticLight()
-                    if tab == .device {
-                        showDeviceSheet = true
-                    } else {
-                        withAnimation(.easeOut(duration: 0.18)) {
-                            selectedTab = tab
-                        }
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        selectedTab = tab
                     }
                 } label: {
                     VStack(spacing: 5) {
@@ -105,10 +144,10 @@ struct MainTabView: View {
                                 .font(.system(size: 16, weight: isSelected ? .bold : .medium))
                                 .foregroundColor(isSelected ? tabAccent(tab) : WhoopTheme.textMuted)
 
-                            if tab == .device && ble.connectionState == .connected {
+                            if tab == .coach && coach.hasAPIKey {
                                 Circle()
                                     .fill(WhoopTheme.recoveryGreen)
-                                    .frame(width: 5.5, height: 5.5)
+                                    .frame(width: 5, height: 5)
                                     .offset(x: 3, y: -1)
                             }
                         }
@@ -155,7 +194,7 @@ struct MainTabView: View {
         case .sleep: return WhoopTheme.sleepBlue
         case .recovery: return WhoopTheme.color(for: store.currentSummary.recoveryZone)
         case .strain: return WhoopTheme.strainBlue
-        case .device: return WhoopTheme.recoveryGreen
+        case .coach: return WhoopTheme.recoveryGreen
         }
     }
 }

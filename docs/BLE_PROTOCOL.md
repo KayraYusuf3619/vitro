@@ -19,6 +19,8 @@ Clean-room specification derived from GATT inspection of the physical **VITRO** 
 | Notify Characteristic | `F0080002-0451-4000-B000-000000000000` | Notify | Band -> Phone responses & streams |
 | Write Characteristic | `F0080003-0451-4000-B000-000000000000` | Write Without Response | Phone -> Band commands |
 | ECG / Multi Service | `F0020001-0451-4000-B000-000000000000` | Primary | ECG / PPG raw waveform stream |
+| ECG Notify Characteristic | `F0020002-0451-4000-B000-000000000000` | Notify | Real-time `0x88` 24-bit ADC waveform |
+| ECG Write Characteristic | `F0020003-0451-4000-B000-000000000000` | Write Without Response | Reserved |
 | Dial / Resource Service | `F0030001-0451-4000-B000-000000000000` | Primary | Unused on screenless band |
 | Legacy / Vendor Service | `FEE7` | Primary | Advertising / WeChat compat |
 | Auxiliary Services | `AE00` / `AE40` | Primary | Chipset/OTA auxiliary |
@@ -257,7 +259,45 @@ Captured directly over WinRT BLE on a sample device (`AA:BB:CC:DD:EE:FF` anonymi
 
 ---
 
-### 3.13 Disconnect (`0xAF`) & Factory Reset (`0xF1`)
+### 3.13 ECG Measurement (`0x93`) & Raw ADC Stream (`0x88` on `F0020002`)
+
+**TX Start/Stop on `F0080003` (20-byte padded):**
+- Start ECG: `[0x93, 0x01, 0x01, 0x01, 0x00, ...]`
+- Stop ECG: `[0x93, 0x01, 0x02, 0x01, 0x00, ...]`
+
+**Capability Flag (`0xA7`, Package 2 `b[19] == 0x02`):**
+- `b[15]`: `ecgType` (`0x0B` = `11` on physical VITRO fw `00.42.07.00-5875`).
+
+**RX Control / Progress (`0x93` on `F0080002`, `b[1] == 0x01`, `dataType = b[3]`, `progress = b[19]`):**
+- `0x00`: `samplingFreq` UInt16 LE (`b[4..5]`), `waveFreq` UInt16 LE (`b[6..7]`).
+- `0x01`: `wristStatus` (`b[4]`), `hr1` (`b[5]`), `hr2` (`b[6]`), `hrv` (`b[7]`, `0xFF`=invalid), `br1`/`br2` (`b[10..11]`), `wearStatus` (`b[12]`: `0`=contact OK, `1`=lead off), `QTc` UInt16 LE (`b[14..15]`).
+- `0x02`: `leadOffType` (`b[4]`), `heartRate` (`b[13]`), `respRate` (`b[14]`), `hrv` (`b[15]`), `QTc` UInt16 LE (`b[16..17]`).
+- `0x05`: Final diagnostic buffer chunks (`b[4]` index, `b[5]` total, `b[6..19]` 14 bytes).
+- `0x04`: Recording complete (`buf[0]` leadOff, `buf[9]` HR, `buf[10]` RR, `buf[11]` HRV, `buf[12..13]` QTc UInt16 LE).
+
+**RX Raw Waveform (`0x88` on `F0020002`, `b[1] != 0x01`):**
+- Payload slice `b[1 ..< b.count - 4]` carries 3-byte big-endian signed 24-bit ADC words.
+- For `ecgType == 11` (`0x0B`): sentinel `0xFFFFFF` is skipped; `mV = Double(signed24) * 1000.0 * 1.8 / (20.0 * 131072.0)`.
+
+---
+
+### 3.14 Multi-Alarm Sync (`0xB9`, CRC-16/MODBUS)
+
+**TX Read:** `[0xB9, 0x03]` (padded to 20 bytes)
+**TX Set / Delete (variable-length, min 20 bytes):**
+- `inner = [0xB1, 0x08, alarmId, enabled(1/0), repeatMask(bit0=Mon..bit6=Sun), hour, minute, 0x30(set)/0x00(del), 0x00, 0x00, 0xB2, nameLen, ...utf8Name]`
+- `a1Block = [0xA1, inner.count, ...inner]`
+- `crc = CRC16_MODBUS(a1Block)` (init `0xFFFF`, poly `0xA001`)
+- `frame = [0xB9, 0x02(set)/0x01(del), 0x01, 0x01, 0xA0, 0x02, crcLo, crcHi, ...a1Block]`
+
+**RX:**
+- `b[1] == 0x03 / 0x04 / 0x05`: One or more `0xA1` TLV alarm records starting at `b[4]`.
+- `b[1] == 0x06`: Alarm deleted on band (`b[4]` = `alarmId`).
+- `b[1] == 0x07`: Alarm toggled on band (`b[4]` = `alarmId`, `b[5]` = `enabled`).
+
+---
+
+### 3.15 Disconnect (`0xAF`) & Factory Reset (`0xF1`)
 
 - **Disconnect:** `[0xAF, 0x00]`
 - **Factory Reset (destructive!):** `[0xF1, 0x80]` (not exposed as an accidental button)

@@ -204,4 +204,155 @@ final class VitroProtocolTests: XCTestCase {
         XCTAssertEqual(offRec?.surfaceTempC ?? 0, 34.2, accuracy: 0.01)
         XCTAssertEqual(offRec?.bodyTempC ?? 0, 36.3, accuracy: 0.01)
     }
+
+    func testECGStartStopAndCapabilitiesDecode() {
+        let start = VitroProtocol.makeECGMeasureCommand(start: true)
+        XCTAssertEqual(start.count, 20)
+        XCTAssertEqual(Array(start.prefix(5)), [0x93, 0x01, 0x01, 0x01, 0x00])
+
+        let stop = VitroProtocol.makeECGMeasureCommand(start: false)
+        XCTAssertEqual(Array(stop.prefix(5)), [0x93, 0x01, 0x02, 0x01, 0x00])
+
+        // Real 0xA7 package 2 captured from VITRO fw 00.42.07.00-5875 (ecgType = 0x0B = 11)
+        let capPkg2 = Data([
+            0xA7, 0x00, 0x03, 0x04, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00,
+            0x05, 0x01, 0x00, 0x01, 0x02, 0x0B, 0x05, 0x00, 0x01, 0x02
+        ])
+        guard case .capabilities(let cap) = VitroProtocol.decode(capPkg2) else {
+            return XCTFail("Expected capabilities")
+        }
+        XCTAssertEqual(cap.packageNumber, 2)
+        XCTAssertEqual(cap.ecgType, 11)
+    }
+
+    func testECGStatusAndADC24BitUnpack() {
+        // dataType = 0x00 (250 Hz)
+        let cfg = Data([0x93, 0x01, 0x01, 0x00, 0xFA, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5])
+        guard case .ecgStatus(let st0) = VitroProtocol.decode(cfg) else {
+            return XCTFail("Expected ecgStatus cfg")
+        }
+        XCTAssertEqual(st0.samplingRateHz, 250)
+        XCTAssertEqual(st0.progress, 5)
+
+        // dataType = 0x01 (live HR=68, HRV=74, BR=14, leadOn=0, QTc=400 = 0x0190)
+        let live = Data([0x93, 0x01, 0x01, 0x01, 0x00, 68, 68, 74, 0, 0, 14, 14, 0, 0, 0x90, 0x01, 0, 0, 0, 45])
+        guard case .ecgStatus(let st1) = VitroProtocol.decode(live) else {
+            return XCTFail("Expected ecgStatus live")
+        }
+        XCTAssertEqual(st1.heartRate, 68)
+        XCTAssertEqual(st1.hrvMs, 74)
+        XCTAssertEqual(st1.respiratoryRate, 14)
+        XCTAssertEqual(st1.qtcMs, 400)
+        XCTAssertFalse(st1.leadOff)
+        XCTAssertEqual(st1.progress, 45)
+
+        // dataType = 0x04 completion + final diagnostic buffer
+        let complete = Data([0x93, 0x01, 0x01, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100])
+        guard case .ecgStatus(let st4) = VitroProtocol.decode(complete) else {
+            return XCTFail("Expected ecgStatus complete")
+        }
+        XCTAssertTrue(st4.isComplete)
+        let diag = VitroProtocol.parseECGFinalDiagnosticBuffer([0x00, 0, 0, 0, 0, 0, 0, 0, 0, 64, 15, 72, 0x8A, 0x01])
+        XCTAssertFalse(diag.leadOff)
+        XCTAssertEqual(diag.heartRate, 64)
+        XCTAssertEqual(diag.respiratoryRate, 15)
+        XCTAssertEqual(diag.hrvMs, 72)
+        XCTAssertEqual(diag.qtcMs, 394)
+
+        // 0x88 raw ADC packet: positive sample (+131072 => +90 mV? wait: 131072 * 1000 * 1.8 / (20 * 131072) = 90.0 mV)
+        // sentinel 0xFFFFFF (must skip), negative sample (-1000 => ~ -0.6866 mV)
+        let adc = Data([
+            0x88,
+            0x00, 0x03, 0xE8, // +1000
+            0xFF, 0xFF, 0xFF, // sentinel -> skipped
+            0xFF, 0xFC, 0x18, // -1000 two's complement
+            0x00, 0x00, 0x00, 0x00 // 4-byte trailer
+        ])
+        let mvs = VitroProtocol.parseECGADCPacket(adc, ecgType: 11)
+        XCTAssertEqual(mvs.count, 2)
+        XCTAssertGreaterThan(mvs[0], 0)
+        XCTAssertLessThan(mvs[1], 0)
+        XCTAssertEqual(mvs[0], -mvs[1], accuracy: 0.0001)
+    }
+
+    func testAlarmCRC16AndRoundTripEncodingDecoding() {
+        // Standard CRC-16/MODBUS check vector "123456789" == 0x4B37
+        let vec = Array("123456789".utf8)
+        XCTAssertEqual(VitroProtocol.crc16Modbus(vec), 0x4B37)
+
+        let alarm = VitroAlarm(
+            bandAlarmId: 3,
+            hour: 7,
+            minute: 30,
+            isEnabled: true,
+            repeatWeekdays: [1, 2, 3, 4, 5],
+            label: "Gym Wake"
+        )
+        XCTAssertEqual(alarm.repeatMask, 0x1F)
+        XCTAssertEqual(VitroAlarm.weekdays(fromMask: 0x1F), [1, 2, 3, 4, 5])
+
+        let frame = VitroProtocol.makeSetAlarmCommand(alarm)
+        XCTAssertEqual(frame[0], 0xB9)
+        XCTAssertEqual(frame[1], 0x02)
+        XCTAssertEqual(frame[4], 0xA0)
+        XCTAssertEqual(frame[5], 0x02)
+        XCTAssertGreaterThan(frame.count, 20) // variable-length, NOT truncated
+
+        // Simulate read response (0xB9 0x03 0x01 0x01 <payload>)
+        var rxBytes = [UInt8](frame)
+        rxBytes[1] = 0x03
+        guard case .alarms(let decoded) = VitroProtocol.decode(Data(rxBytes)) else {
+            return XCTFail("Expected alarms event")
+        }
+        XCTAssertEqual(decoded.count, 1)
+        XCTAssertEqual(decoded[0].bandAlarmId, 3)
+        XCTAssertEqual(decoded[0].hour, 7)
+        XCTAssertEqual(decoded[0].minute, 30)
+        XCTAssertTrue(decoded[0].isEnabled)
+        XCTAssertEqual(decoded[0].repeatWeekdays, [1, 2, 3, 4, 5])
+        XCTAssertEqual(decoded[0].label, "Gym Wake")
+    }
+
+    func testBackwardCompatibleDeviceInfoDecoding() throws {
+        // Legacy JSON missing ecgType must decode cleanly with default ecgType = 11
+        let legacyJSON = """
+        {"name":"VITRO","macAddress":"","firmwareVersion":"00.42.07.00-5875","deviceNumber":5875,"powerMode":"normal","isLowVoltage":false,"rssi":-60,"autoHRMonitoring":true,"autoHRVMonitoring":true,"autoSpO2Monitoring":false,"autoTempMonitoring":true,"wearDetectionEnabled":false}
+        """.data(using: .utf8)!
+        let info = try JSONDecoder().decode(BandDeviceInfo.self, from: legacyJSON)
+        XCTAssertEqual(info.ecgType, 11)
+        XCTAssertEqual(info.firmwareVersion, "00.42.07.00-5875")
+    }
+
+    @MainActor
+    func testCoachProviderDetectionAndAnonymizedContext() {
+        XCTAssertEqual(AICoachService.detectProvider(forKey: "AIzaSyExample"), .gemini)
+        XCTAssertEqual(AICoachService.detectProvider(forKey: "sk-ant-api03-xyz"), .anthropic)
+        XCTAssertEqual(AICoachService.detectProvider(forKey: "gsk_example123"), .groq)
+        XCTAssertEqual(AICoachService.detectProvider(forKey: "sk-or-v1-abc"), .openrouter)
+        XCTAssertEqual(AICoachService.detectProvider(forKey: "sk-proj-abc"), .openai)
+
+        let store = LocalHealthStore()
+        store.deviceInfo.macAddress = "AA:BB:CC:DD:EE:FF"
+        store.deviceInfo.deviceNumber = 5875
+        let context = AICoachService.buildPhysiologyContext(store: store)
+        XCTAssertTrue(context.contains("Recovery:"))
+        XCTAssertTrue(context.contains("HRV:"))
+        XCTAssertFalse(context.contains("AA:BB:CC:DD:EE:FF"))
+        XCTAssertFalse(context.contains("5875"))
+    }
+
+    func testIOSClockSyncURLParser() {
+        let url = URL(string: "vitro://sync-alarms?items=07:30|1|31|Wake,09:00|0|96|Weekend")!
+        let parsed = IOSAlarmSyncManager.parseClockSyncURL(url)
+        XCTAssertEqual(parsed.count, 2)
+        XCTAssertEqual(parsed[0].hour, 7)
+        XCTAssertEqual(parsed[0].minute, 30)
+        XCTAssertTrue(parsed[0].isEnabled)
+        XCTAssertEqual(parsed[0].repeatWeekdays, [1, 2, 3, 4, 5])
+        XCTAssertEqual(parsed[0].label, "Wake")
+        XCTAssertEqual(parsed[1].hour, 9)
+        XCTAssertFalse(parsed[1].isEnabled)
+        XCTAssertEqual(parsed[1].repeatWeekdays, [6, 7])
+        XCTAssertEqual(parsed[1].label, "Weekend")
+    }
 }

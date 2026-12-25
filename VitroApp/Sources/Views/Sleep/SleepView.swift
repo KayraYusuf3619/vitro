@@ -5,6 +5,7 @@ struct SleepView: View {
     @ObservedObject var store: LocalHealthStore
     @ObservedObject var ble: VitroBLEManager
     let onOpenDevice: () -> Void
+    let onOpenAlarms: () -> Void
 
     private var day: DailySummary { store.currentSummary }
     private var sleep: SleepSession? { day.sleepSession }
@@ -224,6 +225,35 @@ struct SleepView: View {
                     color: WhoopTheme.recoveryYellow
                 )
             }
+
+            Divider().overlay(WhoopTheme.divider)
+
+            Button {
+                WhoopTheme.hapticLight()
+                onOpenAlarms()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "alarm.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(WhoopTheme.sleepBlue)
+                    Text("WAKE ALARM • BAND + iOS")
+                        .font(.system(size: 10, weight: .heavy))
+                        .tracking(1.1)
+                        .foregroundColor(WhoopTheme.textPrimary)
+                    Spacer()
+                    Text(store.nextEnabledAlarm?.timeString ?? "CONFIGURE")
+                        .font(.system(size: 11.5, weight: .heavy).width(.condensed))
+                        .foregroundColor(WhoopTheme.sleepBlue)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(WhoopTheme.textMuted)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, 9)
+                .background(WhoopTheme.bgElevated)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
         .whoopCard(accent: WhoopTheme.sleepBlue)
     }

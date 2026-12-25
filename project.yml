@@ -47,6 +47,11 @@ targets:
           - bluetooth-central
         NSBluetoothAlwaysUsageDescription: "VITRO bilekliğinizle doğrudan Bluetooth bağlantısı kurup sağlık verilerinizi yalnızca telefonunuzda görüntülemek için gereklidir."
         NSBluetoothPeripheralUsageDescription: "VITRO bilekliğinizden adım, nabız, SpO2 ve uyku verilerini almak için gereklidir."
+        NSAlarmKitUsageDescription: "Vitro bileklik alarmlarınızı iPhone kilit ekranı ve Dinamik Ada ile senkronize ederek çalabilmek için gereklidir."
+        CFBundleURLTypes:
+          - CFBundleURLName: com.vitroapp.vitro
+            CFBundleURLSchemes:
+              - vitro
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vitroapp.vitro
@@ -61,6 +66,9 @@ targets:
       - sdk: CoreBluetooth.framework
       - sdk: Charts.framework
       - sdk: SwiftUI.framework
+      - sdk: Security.framework
+      - sdk: UserNotifications.framework
+      - sdk: AppIntents.framework
 
   VitroTests:
     type: bundle.unit-test

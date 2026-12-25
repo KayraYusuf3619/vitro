@@ -9,6 +9,8 @@ enum VitroProtocol {
     static let notifyCharacteristicUUID = "F0080002-0451-4000-B000-000000000000"
     static let writeCharacteristicUUID = "F0080003-0451-4000-B000-000000000000"
     static let ecgServiceUUID = "F0020001-0451-4000-B000-000000000000"
+    static let ecgNotifyCharacteristicUUID = "F0020002-0451-4000-B000-000000000000"
+    static let ecgWriteCharacteristicUUID = "F0020003-0451-4000-B000-000000000000"
     static let dialServiceUUID = "F0030001-0451-4000-B000-000000000000"
     static let advertisedServiceUUID = "FEE7"
 
@@ -101,6 +103,65 @@ enum VitroProtocol {
 
     static func makeTemperatureMeasureCommand(start: Bool) -> Data {
         pad([0x87, 0x01, start ? 0x01 : 0x02])
+    }
+
+    static func makeECGMeasureCommand(start: Bool) -> Data {
+        pad([0x93, 0x01, start ? 0x01 : 0x02, 0x01, 0x00])
+    }
+
+    static func makeReadAlarmsCommand() -> Data {
+        pad([0xB9, 0x03])
+    }
+
+    /// Standard reflected CRC-16/MODBUS (init 0xFFFF, polynomial 0xA001).
+    static func crc16Modbus(_ bytes: [UInt8]) -> UInt16 {
+        var crc: UInt16 = 0xFFFF
+        for byte in bytes {
+            crc ^= UInt16(byte)
+            for _ in 0..<8 {
+                if (crc & 0x0001) != 0 {
+                    crc = (crc >> 1) ^ 0xA001
+                } else {
+                    crc >>= 1
+                }
+            }
+        }
+        return crc
+    }
+
+    static func makeSetAlarmCommand(_ alarm: VitroAlarm) -> Data {
+        makeAlarmFrame(alarm, isDelete: false)
+    }
+
+    static func makeDeleteAlarmCommand(_ alarm: VitroAlarm) -> Data {
+        makeAlarmFrame(alarm, isDelete: true)
+    }
+
+    private static func makeAlarmFrame(_ alarm: VitroAlarm, isDelete: Bool) -> Data {
+        let labelBytes = Array(alarm.label.utf8.prefix(24))
+        var inner: [UInt8] = [
+            0xB1, 0x08,
+            UInt8(clamping: alarm.bandAlarmId),
+            alarm.isEnabled ? 0x01 : 0x00,
+            alarm.repeatMask,
+            UInt8(clamping: alarm.hour),
+            UInt8(clamping: alarm.minute),
+            isDelete ? 0x00 : 0x30,
+            0x00, 0x00,
+            0xB2, UInt8(labelBytes.count)
+        ]
+        inner.append(contentsOf: labelBytes)
+        let a1Block: [UInt8] = [0xA1, UInt8(inner.count)] + inner
+        let crc = crc16Modbus(a1Block)
+        var full: [UInt8] = [
+            0xB9, isDelete ? 0x01 : 0x02, 0x01, 0x01,
+            0xA0, 0x02, UInt8(crc & 0xFF), UInt8((crc >> 8) & 0xFF)
+        ]
+        full.append(contentsOf: a1Block)
+        if full.count < packetSize {
+            full.append(contentsOf: [UInt8](repeating: 0x00, count: packetSize - full.count))
+        }
+        return Data(full)
     }
 
     static func makeFindBandCommand(start: Bool) -> Data {
@@ -223,8 +284,31 @@ enum VitroProtocol {
         let payload: [UInt8]
     }
 
+    struct CapabilitiesPackage: Equatable {
+        let packageNumber: Int
+        let ecgType: Int?
+        let alarmClockType: Int?
+    }
+
+    struct ECGStatusResponse: Equatable {
+        let dataType: Int
+        let progress: Int
+        let samplingRateHz: Int?
+        let heartRate: Int?
+        let hrvMs: Int?
+        let respiratoryRate: Int?
+        let qtcMs: Int?
+        let leadOff: Bool
+        let isBusy: Bool
+        let isComplete: Bool
+        let diagChunkIndex: Int?
+        let diagChunkTotal: Int?
+        let diagPayload: [UInt8]
+    }
+
     enum PacketEvent: Equatable {
         case auth(AuthResponse)
+        case capabilities(CapabilitiesPackage)
         case timeSync(success: Bool)
         case battery(BatteryResponse)
         case profileSync(success: Bool)
@@ -233,7 +317,13 @@ enum VitroProtocol {
         case liveHR(LiveHRResponse)
         case liveSpO2(LiveSpO2Response)
         case liveTemp(LiveTempResponse)
+        case ecgStatus(ECGStatusResponse)
+        case ecgWaveform(Data)
         case switches(SwitchesPackage)
+        case alarms([VitroAlarm])
+        case alarmDeleted(bandId: Int)
+        case alarmToggled(bandId: Int, enabled: Bool)
+        case alarmAck(isDelete: Bool)
         case sleepChunk(RawSleepChunk)
         case originChunk(RawOriginChunk)
         case unknown(opcode: UInt8)
@@ -260,6 +350,112 @@ enum VitroProtocol {
                 macAddress: mac,
                 wearFlagEnabled: b[19] == 1
             ))
+
+        case 0xA7 where b.count >= 20:
+            let pkg = Int(b[19])
+            if pkg == 1 {
+                return .capabilities(CapabilitiesPackage(packageNumber: 1, ecgType: nil, alarmClockType: Int(b[17])))
+            } else if pkg == 2 {
+                return .capabilities(CapabilitiesPackage(packageNumber: 2, ecgType: Int(b[15]), alarmClockType: nil))
+            }
+            return .capabilities(CapabilitiesPackage(packageNumber: pkg, ecgType: nil, alarmClockType: nil))
+
+        case 0x93 where b.count >= 20 && b[1] == 0x01:
+            let dataType = Int(b[3])
+            let progress = Int(b[19])
+            switch dataType {
+            case 0x00:
+                let rate = Int(readUInt16LE(b, at: 4))
+                return .ecgStatus(ECGStatusResponse(
+                    dataType: 0,
+                    progress: progress,
+                    samplingRateHz: rate > 0 ? rate : nil,
+                    heartRate: nil, hrvMs: nil, respiratoryRate: nil, qtcMs: nil,
+                    leadOff: false, isBusy: false, isComplete: false,
+                    diagChunkIndex: nil, diagChunkTotal: nil, diagPayload: []
+                ))
+            case 0x01:
+                let wristStatus = Int(b[4])
+                let hrVal = b[6] > 0 ? Int(b[6]) : (b[5] > 0 ? Int(b[5]) : nil)
+                let hrvVal = (b[7] == 0xFF || b[7] == 0) ? nil : Int(b[7])
+                let rrVal = b[11] > 0 ? Int(b[11]) : (b[10] > 0 ? Int(b[10]) : nil)
+                let leadOff = (b[12] != 0)
+                let qtcRaw = Int(readUInt16LE(b, at: 14))
+                return .ecgStatus(ECGStatusResponse(
+                    dataType: 1,
+                    progress: progress,
+                    samplingRateHz: nil,
+                    heartRate: hrVal,
+                    hrvMs: hrvVal,
+                    respiratoryRate: rrVal,
+                    qtcMs: qtcRaw > 0 ? qtcRaw : nil,
+                    leadOff: leadOff,
+                    isBusy: wristStatus != 0,
+                    isComplete: false,
+                    diagChunkIndex: nil, diagChunkTotal: nil, diagPayload: []
+                ))
+            case 0x02:
+                let leadOff = (b[4] != 0)
+                let hrVal = b[13] > 0 ? Int(b[13]) : nil
+                let rrVal = b[14] > 0 ? Int(b[14]) : nil
+                let hrvVal = (b[15] == 0xFF || b[15] == 0) ? nil : Int(b[15])
+                let qtcRaw = Int(readUInt16LE(b, at: 16))
+                return .ecgStatus(ECGStatusResponse(
+                    dataType: 2,
+                    progress: progress,
+                    samplingRateHz: nil,
+                    heartRate: hrVal,
+                    hrvMs: hrvVal,
+                    respiratoryRate: rrVal,
+                    qtcMs: qtcRaw > 0 ? qtcRaw : nil,
+                    leadOff: leadOff,
+                    isBusy: false,
+                    isComplete: false,
+                    diagChunkIndex: nil, diagChunkTotal: nil, diagPayload: []
+                ))
+            case 0x05:
+                return .ecgStatus(ECGStatusResponse(
+                    dataType: 5,
+                    progress: progress,
+                    samplingRateHz: nil,
+                    heartRate: nil, hrvMs: nil, respiratoryRate: nil, qtcMs: nil,
+                    leadOff: false, isBusy: false, isComplete: false,
+                    diagChunkIndex: Int(b[4]),
+                    diagChunkTotal: Int(b[5]),
+                    diagPayload: Array(b[6..<20])
+                ))
+            case 0x04:
+                return .ecgStatus(ECGStatusResponse(
+                    dataType: 4,
+                    progress: 100,
+                    samplingRateHz: nil,
+                    heartRate: nil, hrvMs: nil, respiratoryRate: nil, qtcMs: nil,
+                    leadOff: false, isBusy: false, isComplete: true,
+                    diagChunkIndex: nil, diagChunkTotal: nil, diagPayload: []
+                ))
+            default:
+                return .unknown(opcode: 0x93)
+            }
+
+        case 0x88 where b.count > 5 && b[1] != 0x01:
+            return .ecgWaveform(data)
+
+        case 0xB9 where b.count >= 4:
+            switch b[1] {
+            case 0x01:
+                return .alarmAck(isDelete: true)
+            case 0x02:
+                return .alarmAck(isDelete: false)
+            case 0x03, 0x04, 0x05:
+                let parsed = parseAlarmsPayload(Array(b[4..<b.count]))
+                return .alarms(parsed)
+            case 0x06 where b.count >= 5:
+                return .alarmDeleted(bandId: Int(b[4]))
+            case 0x07 where b.count >= 6:
+                return .alarmToggled(bandId: Int(b[4]), enabled: b[5] != 0)
+            default:
+                return .unknown(opcode: 0xB9)
+            }
 
         case 0xA5 where b.count >= 2:
             return .timeSync(success: b[1] == 1)
@@ -649,6 +845,107 @@ enum VitroProtocol {
             surfaceTempC: surfaceTemp,
             stress: avgStress,
             worn: worn
+        )
+    }
+
+    // MARK: - ECG Diagnostic & Waveform Decoders (0x93 / 0x88)
+
+    static func parseECGFinalDiagnosticBuffer(_ buf: [UInt8]) -> (leadOff: Bool, heartRate: Int?, respiratoryRate: Int?, hrvMs: Int?, qtcMs: Int?) {
+        guard buf.count >= 14 else {
+            return (false, nil, nil, nil, nil)
+        }
+        let leadOff = (buf[0] != 0)
+        let hr = buf[9] > 0 ? Int(buf[9]) : nil
+        let rr = buf[10] > 0 ? Int(buf[10]) : nil
+        let hrv = (buf[11] == 0xFF || buf[11] == 0) ? nil : Int(buf[11])
+        let qtcRaw = Int(readUInt16LE(buf, at: 12))
+        return (leadOff, hr, rr, hrv, qtcRaw > 0 ? qtcRaw : nil)
+    }
+
+    /// Unpacks 24-bit big-endian signed ECG ADC samples from an `0x88` packet into millivolts (mV).
+    static func parseECGADCPacket(_ data: Data, ecgType: Int = 11) -> [Double] {
+        let b = [UInt8](data)
+        guard b.count > 5, b[0] == 0x88, b[1] != 0x01 else { return [] }
+        let s = Array(b[1..<(b.count - 4)])
+        guard s.count >= 3 else { return [] }
+
+        let sentinel: Int
+        switch ecgType {
+        case 4, 8, 11: sentinel = 0xFFFFFF
+        case 3, 5, 6, 9, 10: sentinel = 0x808080
+        default: sentinel = 0x020202
+        }
+
+        var result: [Double] = []
+        result.reserveCapacity(s.count / 3)
+        var z = 0
+        while z + 2 < s.count {
+            let raw24 = (Int(s[z]) << 16) | (Int(s[z + 1]) << 8) | Int(s[z + 2])
+            z += 3
+            if raw24 == sentinel { continue }
+            let signed = (raw24 & 0x800000) != 0 ? (raw24 - 0x1000000) : raw24
+            let mV: Double
+            switch ecgType {
+            case 4, 8, 11:
+                mV = Double(signed) * 1000.0 * 1.8 / (20.0 * 131072.0)
+            default:
+                mV = Double(signed) * 1000.0 / 65536.0
+            }
+            result.append(mV)
+        }
+        return result
+    }
+
+    // MARK: - Multi-Record Alarm TLV Parser (0xB9)
+
+    static func parseAlarmsPayload(_ bytes: [UInt8]) -> [VitroAlarm] {
+        var result: [VitroAlarm] = []
+        var idx = 0
+        while idx + 1 < bytes.count {
+            if bytes[idx] == 0xA1 {
+                let len = Int(bytes[idx + 1])
+                let blockEnd = idx + 2 + len
+                guard blockEnd <= bytes.count else { break }
+                let block = Array(bytes[idx..<blockEnd])
+                if let alarm = parseSingleAlarmBlock(block) {
+                    result.append(alarm)
+                }
+                idx = blockEnd
+            } else {
+                idx += 1
+            }
+        }
+        return result
+    }
+
+    private static func parseSingleAlarmBlock(_ block: [UInt8]) -> VitroAlarm? {
+        // Format: [A1, len, B1, 08, id, switch, repeatMask, hour, min, type/sec, r1, r2, B2, nameLen, ...utf8]
+        guard block.count >= 12, block[2] == 0xB1 else { return nil }
+        let alarmId = Int(block[4])
+        let enabled = block[5] != 0
+        let repeatMask = block[6]
+        let hour = min(23, Int(block[7]))
+        let minute = min(59, Int(block[8]))
+        var label = "Vitro Alarm"
+        if block.count >= 14, block[12] == 0xB2 {
+            let nameLen = Int(block[13])
+            if nameLen > 0, 14 + nameLen <= block.count {
+                let nameBytes = Array(block[14..<(14 + nameLen)])
+                if let decoded = String(bytes: nameBytes, encoding: .utf8), !decoded.isEmpty {
+                    label = decoded
+                }
+            }
+        }
+        return VitroAlarm(
+            bandAlarmId: alarmId,
+            hour: hour,
+            minute: minute,
+            isEnabled: enabled,
+            repeatWeekdays: VitroAlarm.weekdays(fromMask: repeatMask),
+            label: label,
+            syncToBand: true,
+            syncToIOS: true,
+            syncedToBandAt: Date()
         )
     }
 

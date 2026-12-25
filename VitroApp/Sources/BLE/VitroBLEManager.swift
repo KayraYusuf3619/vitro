@@ -33,6 +33,19 @@ final class VitroBLEManager: NSObject, ObservableObject {
     @Published var bandNotWornAlert: Bool = false
     @Published var bleLogs: [BLELogEntry] = []
 
+    // ECG live state
+    @Published var isMeasuringECG: Bool = false
+    @Published var ecgProgress: Int = 0
+    @Published var ecgLeadOff: Bool = true
+    @Published var ecgLiveHeartRate: Int? = nil
+    @Published var ecgLiveHRV: Int? = nil
+    @Published var ecgLiveRespRate: Int? = nil
+    @Published var ecgLiveQTc: Int? = nil
+    @Published var ecgSamplingRateHz: Int = 250
+    @Published var liveECGSamples: [Double] = []
+    @Published var ecgStatusMessage: String = "Ready to record"
+    @Published var lastCompletedECG: ECGRecording? = nil
+
     weak var store: LocalHealthStore?
 
     private var central: CBCentralManager!
@@ -40,10 +53,21 @@ final class VitroBLEManager: NSObject, ObservableObject {
     private var peripheralMap: [UUID: CBPeripheral] = [:]
     private var writeChar: CBCharacteristic?
     private var notifyChar: CBCharacteristic?
+    private var ecgNotifyChar: CBCharacteristic?
+    private var ecgWriteChar: CBCharacteristic?
 
     private let lastPeripheralKey = "vitro.lastPeripheralUUID"
     private var switchPkg1: [UInt8]?
     private var switchPkg2: [UInt8]?
+
+    // ECG filtering & capture buffers
+    private var capturedECGSamples: [Double] = []
+    private var ecgDiagBuffer: [UInt8] = []
+    private var ecgStartDate: Date?
+    private var ecgHPPrevInput: Double = 0
+    private var ecgHPPrevOutput: Double = 0
+    private var ecgMAWindow: [Double] = []
+    private var demoECGTask: Task<Void, Never>?
 
     // Multi-packet reassembly buffers
     private var sleepBuffer: [UInt8] = []
@@ -198,6 +222,10 @@ final class VitroBLEManager: NSObject, ObservableObject {
                 try? await Task.sleep(nanoseconds: 500_000_000)
             }
 
+            self.syncProgressText = "Reading alarms..."
+            self.readBandAlarms()
+            try? await Task.sleep(nanoseconds: 350_000_000)
+
             self.store?.deviceInfo.lastSyncDate = Date()
             self.isSyncing = false
             self.syncProgressText = ""
@@ -257,6 +285,181 @@ final class VitroBLEManager: NSObject, ObservableObject {
         send(cmd, note: "SET_AUTO_TEMP \(enabled)")
     }
 
+    // MARK: - ECG Controls
+
+    func startECG() {
+        demoECGTask?.cancel()
+        demoECGTask = nil
+        capturedECGSamples.removeAll()
+        liveECGSamples.removeAll()
+        ecgDiagBuffer.removeAll()
+        ecgHPPrevInput = 0
+        ecgHPPrevOutput = 0
+        ecgMAWindow.removeAll()
+        ecgProgress = 0
+        ecgLiveHeartRate = nil
+        ecgLiveHRV = nil
+        ecgLiveRespRate = nil
+        ecgLiveQTc = nil
+        lastCompletedECG = nil
+        ecgStartDate = Date()
+
+        if connectedPeripheral != nil, writeChar != nil {
+            if isMeasuringHR { stopLiveHR() }
+            if isMeasuringSpO2 { stopLiveSpO2() }
+            isMeasuringECG = true
+            ecgLeadOff = true
+            ecgStatusMessage = "Touch side electrode to begin..."
+            send(VitroProtocol.makeECGMeasureCommand(start: true), note: "ECG_START 0x93")
+        } else if store?.isDemoMode == true {
+            startDemoECGSimulation()
+        } else {
+            ecgStatusMessage = "Connect your VITRO band to record ECG."
+        }
+    }
+
+    func stopECG() {
+        demoECGTask?.cancel()
+        demoECGTask = nil
+        let wasMeasuring = isMeasuringECG
+        isMeasuringECG = false
+        if connectedPeripheral != nil, writeChar != nil, wasMeasuring {
+            send(VitroProtocol.makeECGMeasureCommand(start: false), note: "ECG_STOP 0x93")
+        }
+        ecgStatusMessage = "Recording stopped"
+    }
+
+    private func startDemoECGSimulation() {
+        isMeasuringECG = true
+        ecgLeadOff = false
+        ecgSamplingRateHz = 125
+        ecgStatusMessage = "Preview mode — recording simulated P-QRS-T..."
+        demoECGTask = Task { [weak self] in
+            guard let self = self else { return }
+            let totalDuration = 30.0
+            let sampleRate = 125.0
+            let fps = 30.0
+            let samplesPerTick = Int(sampleRate / fps)
+            let beatPeriod = 60.0 / 66.0
+            var elapsed = 0.0
+            var sampleIndex = 0
+            while elapsed < totalDuration && !Task.isCancelled {
+                var batch: [Double] = []
+                batch.reserveCapacity(samplesPerTick)
+                for _ in 0..<samplesPerTick {
+                    let t = Double(sampleIndex) / sampleRate
+                    let val = LocalHealthStore.syntheticECGSample(at: t, beatPeriod: beatPeriod)
+                        + Double.random(in: -0.018...0.018)
+                    batch.append(val)
+                    sampleIndex += 1
+                }
+                self.appendFilteredECGSamples(batch)
+                elapsed += 1.0 / fps
+                self.ecgProgress = min(100, Int((elapsed / totalDuration * 100.0).rounded()))
+                if elapsed > 2.0 {
+                    self.ecgLiveHeartRate = 65 + (Int(elapsed) % 3)
+                    self.ecgLiveHRV = 72
+                    self.ecgLiveRespRate = 14
+                    self.ecgLiveQTc = 396
+                }
+                try? await Task.sleep(nanoseconds: UInt64(1_000_000_000 / fps))
+            }
+            guard !Task.isCancelled else { return }
+            self.finalizeECGRecording(leadOff: false, hr: 66, rr: 14, hrv: 72, qtc: 396)
+        }
+    }
+
+    private func appendFilteredECGSamples(_ raw: [Double]) {
+        guard !raw.isEmpty else { return }
+        for x in raw {
+            // DC-blocker high-pass IIR filter (~0.5 Hz cutoff)
+            let hp = x - ecgHPPrevInput + 0.992 * ecgHPPrevOutput
+            ecgHPPrevInput = x
+            ecgHPPrevOutput = hp
+            // 3-point moving average low-pass smoothing
+            ecgMAWindow.append(hp)
+            if ecgMAWindow.count > 3 { ecgMAWindow.removeFirst() }
+            let smoothed = ecgMAWindow.reduce(0, +) / Double(ecgMAWindow.count)
+            let clamped = max(-2.5, min(2.5, smoothed))
+            liveECGSamples.append(clamped)
+            capturedECGSamples.append(clamped)
+        }
+        if liveECGSamples.count > 750 {
+            liveECGSamples.removeFirst(liveECGSamples.count - 750)
+        }
+    }
+
+    private func finalizeECGRecording(leadOff: Bool, hr: Int?, rr: Int?, hrv: Int?, qtc: Int?) {
+        guard isMeasuringECG else { return }
+        isMeasuringECG = false
+        ecgProgress = 100
+        let finalHR = hr ?? ecgLiveHeartRate ?? 0
+        let finalRR = rr ?? ecgLiveRespRate
+        let finalHRV = hrv ?? ecgLiveHRV
+        let finalQTc = qtc ?? ecgLiveQTc
+        let elapsed = Int((Date().timeIntervalSince(ecgStartDate ?? Date())).rounded())
+        let duration = max(5, min(60, elapsed))
+
+        let classification: ECGRhythmClassification
+        if leadOff || finalHR == 0 || capturedECGSamples.count < 120 {
+            classification = .inconclusive
+        } else if finalHR < 50 {
+            classification = .bradycardia
+        } else if finalHR > 100 {
+            classification = .tachycardia
+        } else {
+            classification = .sinusRhythm
+        }
+
+        // Downsample to ~125 Hz if captured at higher rate to keep local JSON compact
+        let savedWave: [Double]
+        let savedRate: Int
+        if ecgSamplingRateHz >= 220 && capturedECGSamples.count > 4500 {
+            var ds: [Double] = []
+            ds.reserveCapacity(capturedECGSamples.count / 2)
+            for i in stride(from: 0, to: capturedECGSamples.count, by: 2) {
+                ds.append((capturedECGSamples[i] * 1000.0).rounded() / 1000.0)
+            }
+            savedWave = ds
+            savedRate = max(60, ecgSamplingRateHz / 2)
+        } else {
+            savedWave = capturedECGSamples.map { ($0 * 1000.0).rounded() / 1000.0 }
+            savedRate = ecgSamplingRateHz
+        }
+
+        let rec = ECGRecording(
+            timestamp: Date(),
+            durationSeconds: duration,
+            samplingRateHz: savedRate,
+            averageBPM: finalHR,
+            hrvMs: finalHRV,
+            respiratoryRate: finalRR,
+            qtcMs: finalQTc,
+            classification: classification,
+            waveformMillivolts: savedWave
+        )
+        lastCompletedECG = rec
+        ecgStatusMessage = "Saved — \(classification.shortBadge)"
+        store?.addECGRecording(rec)
+    }
+
+    // MARK: - BLE Alarm Sync (0xB9)
+
+    func readBandAlarms() {
+        guard connectedPeripheral != nil, writeChar != nil else { return }
+        send(VitroProtocol.makeReadAlarmsCommand(), note: "ALARM_READ 0xB9")
+    }
+
+    func syncAlarmToBand(_ alarm: VitroAlarm) {
+        guard connectedPeripheral != nil, writeChar != nil, alarm.syncToBand else { return }
+        send(VitroProtocol.makeSetAlarmCommand(alarm), note: "ALARM_SET id=\(alarm.bandAlarmId) \(alarm.timeString)")
+    }
+
+    func deleteAlarmFromBand(_ alarm: VitroAlarm) {
+        guard connectedPeripheral != nil, writeChar != nil else { return }
+        send(VitroProtocol.makeDeleteAlarmCommand(alarm), note: "ALARM_DEL id=\(alarm.bandAlarmId)")
+    }
+
     func clearLogs() {
         bleLogs.removeAll()
     }
@@ -299,14 +502,19 @@ final class VitroBLEManager: NSObject, ObservableObject {
     }
 
     private func cleanupConnection() {
+        demoECGTask?.cancel()
+        demoECGTask = nil
         connectedPeripheral = nil
         writeChar = nil
         notifyChar = nil
+        ecgNotifyChar = nil
+        ecgWriteChar = nil
         notifyEnabled = false
         authSent = false
         isSyncing = false
         isMeasuringHR = false
         isMeasuringSpO2 = false
+        isMeasuringECG = false
         isFetchingOrigin = false
         originExpectedSubPackets = 1
         connectionState = central.state == .poweredOn ? .disconnected : .bluetoothOff
@@ -324,6 +532,18 @@ final class VitroBLEManager: NSObject, ObservableObject {
 
     private func handleIncoming(_ data: Data) {
         let event = VitroProtocol.decode(data)
+
+        // High-frequency raw ECG waveform path — do NOT append to debug packet log
+        if case .ecgWaveform(let raw) = event {
+            let ecgType = store?.deviceInfo.ecgType ?? 11
+            let samples = VitroProtocol.parseECGADCPacket(raw, ecgType: ecgType)
+            if isMeasuringECG && !samples.isEmpty {
+                ecgLeadOff = false
+                appendFilteredECGSamples(samples)
+            }
+            return
+        }
+
         let hex = VitroProtocol.hexString(data)
 
         switch event {
@@ -339,6 +559,80 @@ final class VitroBLEManager: NSObject, ObservableObject {
                 syncAll()
             } else {
                 log(.info, hex: "", note: "Handshake rejected (ack=\(res.ackCode))")
+            }
+
+        case .capabilities(let cap):
+            if let ecgType = cap.ecgType {
+                store?.deviceInfo.ecgType = ecgType
+                log(.rx, hex: hex, note: String(format: "CAPABILITIES pkg=2 ecgType=0x%02X", ecgType))
+            } else {
+                log(.rx, hex: hex, note: "CAPABILITIES 0xA7 pkg=\(cap.packageNumber)")
+            }
+
+        case .ecgStatus(let st):
+            if let rate = st.samplingRateHz {
+                ecgSamplingRateHz = rate
+            }
+            if st.progress > 0 {
+                ecgProgress = min(100, st.progress)
+            }
+            switch st.dataType {
+            case 0:
+                log(.rx, hex: hex, note: "ECG_CFG rate=\(ecgSamplingRateHz)Hz")
+            case 1, 2:
+                ecgLeadOff = st.leadOff
+                if let hr = st.heartRate { ecgLiveHeartRate = hr }
+                if let hrv = st.hrvMs { ecgLiveHRV = hrv }
+                if let rr = st.respiratoryRate { ecgLiveRespRate = rr }
+                if let qtc = st.qtcMs { ecgLiveQTc = qtc }
+                ecgStatusMessage = st.isBusy
+                    ? "Band sensor busy — stop other measurements"
+                    : (st.leadOff ? "Place finger firmly on electrode" : "Recording ECG signal...")
+            case 5:
+                ecgDiagBuffer.append(contentsOf: st.diagPayload)
+                if let idx = st.diagChunkIndex, let total = st.diagChunkTotal, idx >= total {
+                    log(.rx, hex: hex, note: "ECG_DIAG complete chunks=\(total)")
+                }
+            case 4:
+                log(.rx, hex: hex, note: "ECG_COMPLETE 0x93")
+                let parsed = VitroProtocol.parseECGFinalDiagnosticBuffer(ecgDiagBuffer)
+                finalizeECGRecording(
+                    leadOff: parsed.leadOff,
+                    hr: parsed.heartRate,
+                    rr: parsed.respiratoryRate,
+                    hrv: parsed.hrvMs,
+                    qtc: parsed.qtcMs
+                )
+                ecgDiagBuffer.removeAll()
+            default:
+                break
+            }
+
+        case .ecgWaveform:
+            break
+
+        case .alarms(let bandAlarms):
+            log(.rx, hex: hex, note: "ALARMS count=\(bandAlarms.count)")
+            store?.mergeBandAlarms(bandAlarms)
+
+        case .alarmDeleted(let bandId):
+            log(.rx, hex: hex, note: "ALARM_DELETED id=\(bandId)")
+            if let existing = store?.alarms.first(where: { $0.bandAlarmId == bandId }) {
+                store?.deleteAlarm(id: existing.id)
+            }
+
+        case .alarmToggled(let bandId, let enabled):
+            log(.rx, hex: hex, note: "ALARM_TOGGLED id=\(bandId) on=\(enabled)")
+            if var existing = store?.alarms.first(where: { $0.bandAlarmId == bandId }) {
+                existing.isEnabled = enabled
+                existing.syncedToBandAt = Date()
+                store?.upsertAlarm(existing)
+            }
+
+        case .alarmAck(let isDelete):
+            log(.rx, hex: hex, note: "ALARM_ACK delete=\(isDelete)")
+            if !isDelete {
+                readBandAlarms()
             }
 
         case .timeSync(let ok):
@@ -505,8 +799,11 @@ extension VitroBLEManager: CBCentralManagerDelegate {
     nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         Task { @MainActor in
             self.store?.deviceInfo.name = peripheral.name ?? "VITRO"
-            self.log(.info, hex: "", note: "Connected. Discovering F0080001...")
-            peripheral.discoverServices([CBUUID(string: VitroProtocol.primaryServiceUUID)])
+            self.log(.info, hex: "", note: "Connected. Discovering F0080001 & F0020001...")
+            peripheral.discoverServices([
+                CBUUID(string: VitroProtocol.primaryServiceUUID),
+                CBUUID(string: VitroProtocol.ecgServiceUUID)
+            ])
         }
     }
 
@@ -536,11 +833,18 @@ extension VitroBLEManager: CBCentralManagerDelegate {
 extension VitroBLEManager: CBPeripheralDelegate {
     nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard let services = peripheral.services else { return }
-        for service in services where service.uuid == CBUUID(string: VitroProtocol.primaryServiceUUID) {
-            peripheral.discoverCharacteristics([
-                CBUUID(string: VitroProtocol.notifyCharacteristicUUID),
-                CBUUID(string: VitroProtocol.writeCharacteristicUUID)
-            ], for: service)
+        for service in services {
+            if service.uuid == CBUUID(string: VitroProtocol.primaryServiceUUID) {
+                peripheral.discoverCharacteristics([
+                    CBUUID(string: VitroProtocol.notifyCharacteristicUUID),
+                    CBUUID(string: VitroProtocol.writeCharacteristicUUID)
+                ], for: service)
+            } else if service.uuid == CBUUID(string: VitroProtocol.ecgServiceUUID) {
+                peripheral.discoverCharacteristics([
+                    CBUUID(string: VitroProtocol.ecgNotifyCharacteristicUUID),
+                    CBUUID(string: VitroProtocol.ecgWriteCharacteristicUUID)
+                ], for: service)
+            }
         }
     }
 
@@ -553,6 +857,12 @@ extension VitroBLEManager: CBPeripheralDelegate {
                     peripheral.setNotifyValue(true, for: char)
                 } else if char.uuid == CBUUID(string: VitroProtocol.writeCharacteristicUUID) {
                     self.writeChar = char
+                } else if char.uuid == CBUUID(string: VitroProtocol.ecgNotifyCharacteristicUUID) {
+                    self.ecgNotifyChar = char
+                    peripheral.setNotifyValue(true, for: char)
+                    self.log(.info, hex: "", note: "ECG notify F0020002 enabled")
+                } else if char.uuid == CBUUID(string: VitroProtocol.ecgWriteCharacteristicUUID) {
+                    self.ecgWriteChar = char
                 }
             }
             self.triggerAuthIfReady()
@@ -561,6 +871,7 @@ extension VitroBLEManager: CBPeripheralDelegate {
 
     nonisolated func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
         guard characteristic.isNotifying else { return }
+        guard characteristic.uuid == CBUUID(string: VitroProtocol.notifyCharacteristicUUID) else { return }
         Task { @MainActor in
             self.notifyEnabled = true
             self.triggerAuthIfReady()

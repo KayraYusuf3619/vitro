@@ -7,6 +7,8 @@ struct HomeView: View {
     let onSelectTab: (VitroTab) -> Void
     let onOpenDevice: () -> Void
     let onOpenProfile: () -> Void
+    let onOpenECG: () -> Void
+    let onOpenAlarms: () -> Void
 
     @State private var showLiveWorkout = false
 
@@ -61,6 +63,8 @@ struct HomeView: View {
                     stressMonitorCard
 
                     healthMonitorCard
+
+                    ecgScreenerCard
 
                     myDaySection
 
@@ -725,6 +729,78 @@ struct HomeView: View {
         .whoopCard()
     }
 
+    // MARK: - Heart Screener (ECG) Card
+
+    private var ecgScreenerCard: some View {
+        let latest = store.ecgRecordings.first
+        return Button {
+            WhoopTheme.hapticLight()
+            onOpenECG()
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    HStack(spacing: 6) {
+                        Image(systemName: "waveform.path.ecg")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(WhoopTheme.recoveryGreen)
+                        Text("HEART SCREENER • ECG")
+                            .whoopHeader()
+                    }
+                    Spacer()
+                    HStack(spacing: 4) {
+                        Text("RECORD ECG")
+                            .font(.system(size: 9, weight: .heavy))
+                            .tracking(1.1)
+                            .foregroundColor(WhoopTheme.recoveryGreen)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(WhoopTheme.recoveryGreen)
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    ECGOscilloscopeCanvas(
+                        samples: latest.map { Array($0.waveformMillivolts.prefix(240)) } ?? [],
+                        lineColor: WhoopTheme.recoveryGreen,
+                        isLive: false,
+                        compact: true
+                    )
+                    .frame(width: 112, height: 46)
+                    .background(Color(hex: 0x070A0F))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.white.opacity(0.06), lineWidth: 0.7))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let rec = latest {
+                            Text(rec.classification.shortBadge)
+                                .font(.system(size: 12, weight: .heavy))
+                                .tracking(0.9)
+                                .foregroundColor(WhoopTheme.recoveryGreen)
+                            Text("\(rec.averageBPM) BPM • QTc \(rec.qtcMs.map { "\($0) ms" } ?? "—")")
+                                .font(.system(size: 11.5, weight: .semibold).width(.condensed))
+                                .foregroundColor(WhoopTheme.textPrimary)
+                            Text("Last recorded \(rec.timestamp.formatted(date: .omitted, time: .shortened))")
+                                .font(.system(size: 10))
+                                .foregroundColor(WhoopTheme.textMuted)
+                        } else {
+                            Text("30-SECOND LEAD-I ECG")
+                                .font(.system(size: 11.5, weight: .heavy))
+                                .tracking(0.9)
+                                .foregroundColor(WhoopTheme.textPrimary)
+                            Text("Check heart rhythm, HRV & QTc directly from your VITRO band.")
+                                .font(.system(size: 10.5))
+                                .foregroundColor(WhoopTheme.textMuted)
+                                .lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .whoopCard(accent: WhoopTheme.recoveryGreen)
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - MY DAY Chronological Timeline
 
     private var myDaySection: some View {
@@ -780,6 +856,21 @@ struct HomeView: View {
                     badgeColor: WhoopTheme.strainBlue,
                     title: "DAY STRAIN",
                     subtitle: "\(day.steps) steps • \(day.calories) kcal • Target \(String(format: "%.1f–%.1f", day.optimalStrainLow, day.optimalStrainHigh))"
+                )
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                WhoopTheme.hapticLight()
+                onOpenAlarms()
+            } label: {
+                let next = store.nextEnabledAlarm
+                myDayRow(
+                    badgeText: next?.timeString ?? "SET",
+                    badgeIcon: "alarm.fill",
+                    badgeColor: WhoopTheme.sleepBlue,
+                    title: "WAKE ALARMS",
+                    subtitle: next.map { "\($0.label) • \($0.repeatSummary) • Band + iOS" } ?? "Set haptic wrist + iOS AlarmKit wake alarm"
                 )
             }
             .buttonStyle(.plain)

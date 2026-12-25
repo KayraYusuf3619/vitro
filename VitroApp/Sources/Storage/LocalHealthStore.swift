@@ -8,6 +8,8 @@ final class LocalHealthStore: ObservableObject {
     @Published var summaries: [DailySummary] = []
     @Published var profile: UserProfile = UserProfile()
     @Published var deviceInfo: BandDeviceInfo = BandDeviceInfo()
+    @Published var ecgRecordings: [ECGRecording] = []
+    @Published var alarms: [VitroAlarm] = []
     @Published var selectedDateKey: String = DateKeyFormatter.key(for: Date())
     @Published var isDemoMode: Bool = true
 
@@ -19,6 +21,35 @@ final class LocalHealthStore: ObservableObject {
         var summaries: [DailySummary]
         var profile: UserProfile
         var deviceInfo: BandDeviceInfo
+        var ecgRecordings: [ECGRecording]
+        var alarms: [VitroAlarm]
+
+        init(
+            summaries: [DailySummary],
+            profile: UserProfile,
+            deviceInfo: BandDeviceInfo,
+            ecgRecordings: [ECGRecording] = [],
+            alarms: [VitroAlarm] = []
+        ) {
+            self.summaries = summaries
+            self.profile = profile
+            self.deviceInfo = deviceInfo
+            self.ecgRecordings = ecgRecordings
+            self.alarms = alarms
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case summaries, profile, deviceInfo, ecgRecordings, alarms
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            summaries = try c.decodeIfPresent([DailySummary].self, forKey: .summaries) ?? []
+            profile = try c.decodeIfPresent(UserProfile.self, forKey: .profile) ?? UserProfile()
+            deviceInfo = try c.decodeIfPresent(BandDeviceInfo.self, forKey: .deviceInfo) ?? BandDeviceInfo()
+            ecgRecordings = try c.decodeIfPresent([ECGRecording].self, forKey: .ecgRecordings) ?? []
+            alarms = try c.decodeIfPresent([VitroAlarm].self, forKey: .alarms) ?? []
+        }
     }
 
     init() {
@@ -30,6 +61,14 @@ final class LocalHealthStore: ObservableObject {
         load()
         if summaries.isEmpty && isDemoMode {
             summaries = Self.generateDemoHistory(profile: profile)
+        }
+        if isDemoMode {
+            if ecgRecordings.isEmpty {
+                ecgRecordings = [Self.generateDemoECG()]
+            }
+            if alarms.isEmpty {
+                alarms = [Self.generateDemoAlarm()]
+            }
         }
     }
 
@@ -57,6 +96,8 @@ final class LocalHealthStore: ObservableObject {
         defaults.set(enabled, forKey: demoKey)
         if enabled {
             summaries = Self.generateDemoHistory(profile: profile)
+            if ecgRecordings.isEmpty { ecgRecordings = [Self.generateDemoECG()] }
+            if alarms.isEmpty { alarms = [Self.generateDemoAlarm()] }
         } else {
             load()
         }
@@ -67,6 +108,8 @@ final class LocalHealthStore: ObservableObject {
         isDemoMode = false
         defaults.set(false, forKey: demoKey)
         summaries = []
+        ecgRecordings = []
+        alarms = []
         save()
     }
 
@@ -157,14 +200,142 @@ final class LocalHealthStore: ObservableObject {
         }
     }
 
+    // MARK: - ECG Recordings
+
+    func addECGRecording(_ recording: ECGRecording) {
+        ecgRecordings.insert(recording, at: 0)
+        if ecgRecordings.count > 50 {
+            ecgRecordings.removeLast(ecgRecordings.count - 50)
+        }
+        if !isDemoMode {
+            save()
+        }
+    }
+
+    func deleteECGRecording(id: UUID) {
+        ecgRecordings.removeAll { $0.id == id }
+        if !isDemoMode {
+            save()
+        }
+    }
+
+    // MARK: - Smart Alarms
+
+    func nextAvailableBandAlarmId() -> Int {
+        let used = Set(alarms.map { $0.bandAlarmId })
+        for candidate in 1...20 where !used.contains(candidate) {
+            return candidate
+        }
+        return max(1, (alarms.map(\.bandAlarmId).max() ?? 0) + 1)
+    }
+
+    func upsertAlarm(_ alarm: VitroAlarm) {
+        if let idx = alarms.firstIndex(where: { $0.id == alarm.id }) {
+            alarms[idx] = alarm
+        } else if let idx = alarms.firstIndex(where: { $0.bandAlarmId == alarm.bandAlarmId && alarm.bandAlarmId > 0 }) {
+            var updated = alarm
+            updated.id = alarms[idx].id
+            alarms[idx] = updated
+        } else {
+            alarms.append(alarm)
+        }
+        alarms.sort { ($0.hour * 60 + $0.minute) < ($1.hour * 60 + $1.minute) }
+        if !isDemoMode {
+            save()
+        }
+    }
+
+    func deleteAlarm(id: UUID) {
+        alarms.removeAll { $0.id == id }
+        if !isDemoMode {
+            save()
+        }
+    }
+
+    func mergeBandAlarms(_ bandAlarms: [VitroAlarm]) {
+        for incoming in bandAlarms {
+            if let idx = alarms.firstIndex(where: { $0.bandAlarmId == incoming.bandAlarmId }) {
+                var merged = alarms[idx]
+                merged.hour = incoming.hour
+                merged.minute = incoming.minute
+                merged.isEnabled = incoming.isEnabled
+                merged.repeatWeekdays = incoming.repeatWeekdays
+                if !incoming.label.isEmpty {
+                    merged.label = incoming.label
+                }
+                merged.syncedToBandAt = Date()
+                alarms[idx] = merged
+            } else {
+                var added = incoming
+                added.syncToBand = true
+                added.syncedToBandAt = Date()
+                alarms.append(added)
+            }
+        }
+        alarms.sort { ($0.hour * 60 + $0.minute) < ($1.hour * 60 + $1.minute) }
+        if !isDemoMode {
+            save()
+        }
+    }
+
+    @discardableResult
+    func importClockAlarms(_ imported: [VitroAlarm]) -> [VitroAlarm] {
+        var result: [VitroAlarm] = []
+        for var incoming in imported {
+            if let idx = alarms.firstIndex(where: {
+                $0.hour == incoming.hour && $0.minute == incoming.minute && $0.repeatWeekdays == incoming.repeatWeekdays
+            }) {
+                var updated = alarms[idx]
+                updated.isEnabled = incoming.isEnabled
+                if !incoming.label.isEmpty && incoming.label != "Vitro Alarm" {
+                    updated.label = incoming.label
+                }
+                updated.syncToIOS = true
+                alarms[idx] = updated
+                result.append(updated)
+            } else {
+                incoming.bandAlarmId = nextAvailableBandAlarmId()
+                incoming.syncToBand = true
+                incoming.syncToIOS = true
+                alarms.append(incoming)
+                result.append(incoming)
+            }
+        }
+        alarms.sort { ($0.hour * 60 + $0.minute) < ($1.hour * 60 + $1.minute) }
+        if !isDemoMode {
+            save()
+        }
+        return result
+    }
+
+    var nextEnabledAlarm: VitroAlarm? {
+        let enabled = alarms.filter(\.isEnabled)
+        guard !enabled.isEmpty else { return nil }
+        let cal = Calendar.current
+        let now = Date()
+        let nowMin = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        if let laterToday = enabled.first(where: { ($0.hour * 60 + $0.minute) > nowMin }) {
+            return laterToday
+        }
+        return enabled.first
+    }
+
     func clearAllData() {
         summaries = []
+        ecgRecordings = []
+        alarms = []
         deviceInfo = BandDeviceInfo()
         try? FileManager.default.removeItem(at: fileURL)
     }
 
     func exportJSONURL() -> URL? {
-        let state = PersistedState(summaries: summaries, profile: profile, deviceInfo: deviceInfo)
+        let state = PersistedState(
+            summaries: summaries,
+            profile: profile,
+            deviceInfo: deviceInfo,
+            ecgRecordings: ecgRecordings,
+            alarms: alarms
+        )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
@@ -244,7 +415,13 @@ final class LocalHealthStore: ObservableObject {
     }
 
     private func save() {
-        let state = PersistedState(summaries: summaries, profile: profile, deviceInfo: deviceInfo)
+        let state = PersistedState(
+            summaries: summaries,
+            profile: profile,
+            deviceInfo: deviceInfo,
+            ecgRecordings: ecgRecordings,
+            alarms: alarms
+        )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(state) {
@@ -260,6 +437,8 @@ final class LocalHealthStore: ObservableObject {
             summaries = state.summaries
             profile = state.profile
             deviceInfo = state.deviceInfo
+            ecgRecordings = state.ecgRecordings
+            alarms = state.alarms
             // Recompute derived scores on load so formula upgrades fix cached summaries immediately
             for i in summaries.indices {
                 if !summaries[i].originRecords.isEmpty {
@@ -270,6 +449,58 @@ final class LocalHealthStore: ObservableObject {
                 summaries[i] = copy
             }
         }
+    }
+
+    // MARK: - Demo ECG & Alarm Seeds
+
+    static func generateDemoECG() -> ECGRecording {
+        let sampleRate = 125
+        let duration = 30
+        let count = sampleRate * duration
+        let bpm = 64.0
+        let beatPeriod = 60.0 / bpm
+        var samples: [Double] = []
+        samples.reserveCapacity(count)
+        for i in 0..<count {
+            let t = Double(i) / Double(sampleRate)
+            samples.append(syntheticECGSample(at: t, beatPeriod: beatPeriod))
+        }
+        return ECGRecording(
+            timestamp: Date().addingTimeInterval(-3600 * 3),
+            durationSeconds: duration,
+            samplingRateHz: sampleRate,
+            averageBPM: 64,
+            hrvMs: 74,
+            respiratoryRate: 14,
+            qtcMs: 398,
+            classification: .sinusRhythm,
+            waveformMillivolts: samples,
+            notes: "Preview recording"
+        )
+    }
+
+    static func syntheticECGSample(at time: Double, beatPeriod: Double) -> Double {
+        let phase = (time.truncatingRemainder(dividingBy: beatPeriod)) / beatPeriod
+        let p = 0.14 * exp(-pow((phase - 0.16) / 0.032, 2))
+        let q = -0.16 * exp(-pow((phase - 0.285) / 0.011, 2))
+        let r = 1.25 * exp(-pow((phase - 0.305) / 0.013, 2))
+        let s = -0.34 * exp(-pow((phase - 0.328) / 0.012, 2))
+        let tWave = 0.28 * exp(-pow((phase - 0.56) / 0.055, 2))
+        let baseline = 0.02 * sin(time * 1.4)
+        return p + q + r + s + tWave + baseline
+    }
+
+    static func generateDemoAlarm() -> VitroAlarm {
+        VitroAlarm(
+            bandAlarmId: 1,
+            hour: 7,
+            minute: 0,
+            isEnabled: true,
+            repeatWeekdays: [1, 2, 3, 4, 5],
+            label: "Morning Wake",
+            syncToBand: true,
+            syncToIOS: true
+        )
     }
 
     // MARK: - Rich 14-Day Preview Dataset

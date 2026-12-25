@@ -9,6 +9,8 @@ private struct ExportBackupPayload: Identifiable {
 struct DeviceSheetView: View {
     @ObservedObject var store: LocalHealthStore
     @ObservedObject var ble: VitroBLEManager
+    let onOpenECG: () -> Void
+    let onOpenAlarms: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var showDebugConsole = false
@@ -46,6 +48,8 @@ struct DeviceSheetView: View {
                         } else {
                             scannerCard
                         }
+
+                        sensorFeaturesCard
 
                         dataCard
 
@@ -219,8 +223,8 @@ struct DeviceSheetView: View {
                 }
 
                 if !store.deviceInfo.macAddress.isEmpty {
-                    Text("\(store.deviceInfo.macAddress)  •  FW \(store.deviceInfo.firmwareVersion)")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    Text(String(format: "%@  •  FW %@  •  ECG 0x%02X", store.deviceInfo.macAddress, store.deviceInfo.firmwareVersion, store.deviceInfo.ecgType))
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
                         .foregroundColor(WhoopTheme.textMuted)
                 }
             }
@@ -445,6 +449,74 @@ struct DeviceSheetView: View {
         .padding(.vertical, 9)
     }
 
+    // MARK: - ECG & Smart Alarm Shortcuts
+
+    private var sensorFeaturesCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("SENSOR & WAKE TOOLS")
+                .whoopHeader()
+
+            Button {
+                WhoopTheme.hapticLight()
+                onOpenECG()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(WhoopTheme.recoveryGreen)
+                        .frame(width: 28, height: 28)
+                        .background(WhoopTheme.recoveryGreen.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("ECG HEART SCREENER")
+                            .whoopHeader(color: WhoopTheme.textPrimary, size: 10)
+                        Text("30-sec lead-I waveform & rhythm screening")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(WhoopTheme.textMuted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(WhoopTheme.textMuted)
+                }
+                .padding(10)
+                .background(WhoopTheme.bgElevated)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                WhoopTheme.hapticLight()
+                onOpenAlarms()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "alarm.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(WhoopTheme.sleepBlue)
+                        .frame(width: 28, height: 28)
+                        .background(WhoopTheme.sleepBlue.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("HAPTIC ALARMS & iOS CLOCK SYNC")
+                            .whoopHeader(color: WhoopTheme.textPrimary, size: 10, preserveCase: true)
+                        Text("Wrist vibration + iOS AlarmKit & Shortcuts bridge")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(WhoopTheme.textMuted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(WhoopTheme.textMuted)
+                }
+                .padding(10)
+                .background(WhoopTheme.bgElevated)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
+        .whoopCard()
+    }
+
     // MARK: - Zero-Cloud Local Vault
 
     private var dataCard: some View {
@@ -453,11 +525,11 @@ struct DeviceSheetView: View {
                 Text("ON-DEVICE VAULT")
                     .whoopHeader()
                 Spacer()
-                Text("ZERO NETWORK")
+                Text("LOCAL FIRST")
                     .whoopHeader(color: WhoopTheme.recoveryGreen, size: 9)
             }
 
-            Text("100% air-gapped from external servers. Zero analytics, zero third-party SDKs. All raw BLE telemetry stays stored locally on this iPhone.")
+            Text("Zero analytics, zero vendor telemetry, zero third-party SDKs. All raw BLE health data stays on this iPhone unless you explicitly ask the opt-in VITRO COACH (device MAC & serials are always stripped).")
                 .font(.system(size: 11.5))
                 .foregroundColor(WhoopTheme.textSecondary)
 
