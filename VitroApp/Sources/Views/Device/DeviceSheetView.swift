@@ -1,25 +1,46 @@
 import SwiftUI
 import UIKit
 
+private struct ExportBackupPayload: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
 struct DeviceSheetView: View {
     @ObservedObject var store: LocalHealthStore
     @ObservedObject var ble: VitroBLEManager
     @Environment(\.dismiss) private var dismiss
 
     @State private var showDebugConsole = false
-    @State private var exportURL: URL?
-    @State private var showShareSheet = false
+    @State private var exportPayload: ExportBackupPayload?
+
+    private var isConnected: Bool {
+        ble.connectionState == .connected
+    }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                WhoopTheme.bgPrimary.ignoresSafeArea()
+        ZStack(alignment: .top) {
+            WhoopTheme.bgPrimary.ignoresSafeArea()
+
+            LinearGradient(
+                colors: [
+                    (isConnected ? WhoopTheme.recoveryGreen : WhoopTheme.strainBlue).opacity(0.11),
+                    WhoopTheme.bgPrimary.opacity(0.0)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 240)
+            .ignoresSafeArea()
+
+            VStack(spacing: 0) {
+                sheetHeader
 
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 14) {
                         bandHeroCard
 
-                        if ble.connectionState == .connected {
+                        if isConnected {
                             quickActionsCard
                             monitoringCard
                         } else {
@@ -29,125 +50,201 @@ struct DeviceSheetView: View {
                         dataCard
 
                         debugConsoleCard
+
+                        Spacer(minLength: 24)
                     }
-                    .padding(16)
-                }
-            }
-            .navigationTitle("VITRO BAND")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Done") { dismiss() }
-                        .foregroundColor(WhoopTheme.recoveryGreen)
-                        .fontWeight(.semibold)
-                }
-            }
-            .sheet(isPresented: $showShareSheet) {
-                if let url = exportURL {
-                    ShareSheet(items: [url])
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
                 }
             }
         }
+        .sheet(item: $exportPayload) { payload in
+            ShareSheet(items: [payload.url])
+        }
     }
 
-    // MARK: - Minimalist Screenless Band Render
+    private var sheetHeader: some View {
+        HStack {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(isConnected ? WhoopTheme.recoveryGreen : WhoopTheme.textMuted)
+                    .frame(width: 6.5, height: 6.5)
+                Text("VITRO SENSOR")
+                    .whoopHeader(color: WhoopTheme.textPrimary, size: 12)
+            }
+            Spacer()
+            Button {
+                WhoopTheme.hapticLight()
+                dismiss()
+            } label: {
+                Text("DONE")
+                    .font(.system(size: 10.5, weight: .heavy))
+                    .tracking(1.3)
+                    .foregroundColor(WhoopTheme.bgPrimary)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 6.5)
+                    .background(WhoopTheme.textPrimary)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: - SuperKnit Strap & Anodized Sensor Pod Render
 
     private var bandHeroCard: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             ZStack {
-                // Knit strap silhouette
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                // Ambient sensor glow
+                RadialGradient(
+                    colors: [(isConnected ? WhoopTheme.recoveryGreen : WhoopTheme.strainBlue).opacity(0.18), Color.clear],
+                    center: .center,
+                    startRadius: 6,
+                    endRadius: 95
+                )
+                .frame(height: 86)
+
+                // Ribbed SuperKnit band silhouette
+                ZStack {
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(hex: 0x0B0E12), Color(hex: 0x1D242E), Color(hex: 0x0B0E12)],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(width: 246, height: 46)
+
+                    // Precision vertical knit ribs
+                    Canvas { context, size in
+                        let step: CGFloat = 4.5
+                        var x: CGFloat = 10
+                        while x < size.width - 10 {
+                            var p = Path()
+                            p.move(to: CGPoint(x: x, y: 4))
+                            p.addLine(to: CGPoint(x: x, y: size.height - 4))
+                            context.stroke(p, with: .color(Color.white.opacity(0.05)), lineWidth: 1.2)
+                            x += step
+                        }
+                    }
+                    .frame(width: 246, height: 46)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .stroke(Color.white.opacity(0.09), lineWidth: 0.9)
+                )
+
+                // Brushed anodized clasp / optical pod
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color(hex: 0x202730), Color(hex: 0x11161C), Color(hex: 0x202730)],
-                            startPoint: .leading,
-                            endPoint: .trailing
+                            colors: [Color(hex: 0x1B2028), Color(hex: 0x090B0E)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: 220, height: 52)
+                    .frame(width: 114, height: 58)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(WhoopTheme.borderSubtle, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .stroke(
+                                LinearGradient(
+                                    colors: [Color.white.opacity(0.24), Color.white.opacity(0.05)],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                ),
+                                lineWidth: 1.2
+                            )
                     )
-
-                // Matte black clasp / sensor pod
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(hex: 0x0B0E12))
-                    .frame(width: 96, height: 60)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(WhoopTheme.borderSubtle.opacity(1.2), lineWidth: 1.5)
-                    )
+                    .shadow(color: Color.black.opacity(0.6), radius: 10, x: 0, y: 5)
                     .overlay(
                         HStack(spacing: 8) {
                             Text("VITRO")
-                                .font(.system(size: 10, weight: .black))
-                                .tracking(2.0)
-                                .foregroundColor(.white.opacity(0.85))
+                                .font(.system(size: 11, weight: .black))
+                                .tracking(2.6)
+                                .foregroundColor(WhoopTheme.textPrimary.opacity(0.92))
                             Circle()
-                                .fill(ble.connectionState == .connected ? WhoopTheme.recoveryGreen : WhoopTheme.textMuted)
-                                .frame(width: 5, height: 5)
-                                .shadow(color: ble.connectionState == .connected ? WhoopTheme.recoveryGreen : .clear, radius: 4)
+                                .fill(isConnected ? WhoopTheme.recoveryGreen : WhoopTheme.textMuted)
+                                .frame(width: 5.5, height: 5.5)
+                                .shadow(color: isConnected ? WhoopTheme.recoveryGreen : .clear, radius: 5)
                         }
                     )
             }
-            .padding(.top, 6)
+            .padding(.top, 4)
 
-            VStack(spacing: 4) {
-                Text(ble.connectionState.rawValue.uppercased())
-                    .whoopHeader(color: ble.connectionState == .connected ? WhoopTheme.recoveryGreen : WhoopTheme.textSecondary, size: 11)
-                if let pct = store.deviceInfo.batteryPercent {
-                    HStack(spacing: 6) {
-                        Image(systemName: batterySymbol(for: pct))
-                            .foregroundColor(pct > 20 ? WhoopTheme.recoveryGreen : WhoopTheme.recoveryRed)
-                        Text("\(pct)% BATTERY")
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundColor(WhoopTheme.textPrimary)
+            // Hardware Status & 5-Cell Battery Telemetry
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(ble.connectionState.rawValue.uppercased())
+                        .font(.system(size: 10, weight: .heavy))
+                        .tracking(1.4)
+                        .foregroundColor(isConnected ? WhoopTheme.recoveryGreen : WhoopTheme.textSecondary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3.5)
+                        .background((isConnected ? WhoopTheme.recoveryGreen : Color.white).opacity(0.10))
+                        .clipShape(Capsule())
+
+                    if let last = store.deviceInfo.lastSyncDate {
+                        Text("SYNCED \(last.formatted(date: .omitted, time: .shortened))")
+                            .font(.system(size: 10, weight: .bold).width(.condensed))
+                            .tracking(0.8)
+                            .foregroundColor(WhoopTheme.textMuted)
                     }
                 }
-                if !store.deviceInfo.macAddress.isEmpty {
-                    Text("\(store.deviceInfo.macAddress) • FW \(store.deviceInfo.firmwareVersion)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(WhoopTheme.textMuted)
+
+                if let pct = store.deviceInfo.batteryPercent {
+                    HStack(spacing: 10) {
+                        HStack(spacing: 3) {
+                            ForEach(0..<5, id: \.self) { seg in
+                                let threshold = seg * 20 + 10
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(pct >= threshold
+                                          ? (pct <= 20 ? WhoopTheme.recoveryRed : WhoopTheme.recoveryGreen)
+                                          : WhoopTheme.bgElevated)
+                                    .frame(width: 11, height: 7)
+                            }
+                        }
+                        Text("\(pct)% BATTERY")
+                            .whoopMetric(size: 17, weight: .heavy)
+                        if store.deviceInfo.powerMode == .charging {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(WhoopTheme.recoveryGreen)
+                        }
+                    }
                 }
-                if let last = store.deviceInfo.lastSyncDate {
-                    Text("Last sync: \(last.formatted(date: .omitted, time: .shortened))")
-                        .font(.system(size: 11))
-                        .foregroundColor(WhoopTheme.textSecondary)
+
+                if !store.deviceInfo.macAddress.isEmpty {
+                    Text("\(store.deviceInfo.macAddress)  •  FW \(store.deviceInfo.firmwareVersion)")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundColor(WhoopTheme.textMuted)
                 }
             }
         }
         .frame(maxWidth: .infinity)
-        .whoopCard()
+        .whoopCard(accent: isConnected ? WhoopTheme.recoveryGreen : nil)
     }
 
-    private func batterySymbol(for pct: Int) -> String {
-        if store.deviceInfo.powerMode == .charging {
-            return "battery.100.bolt"
-        }
-        switch pct {
-        case 85...100: return "battery.100"
-        case 60..<85: return "battery.75"
-        case 35..<60: return "battery.50"
-        case 15..<35: return "battery.25"
-        default: return "battery.0"
-        }
-    }
+    // MARK: - BLE Scanner
 
     private var scannerCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("PAIR DIRECTLY VIA BLUETOOTH")
+                Text("DIRECT BLUETOOTH PAIRING")
                     .whoopHeader()
                 Spacer()
                 if ble.connectionState == .scanning {
-                    ProgressView().tint(WhoopTheme.recoveryGreen)
+                    ProgressView().tint(WhoopTheme.recoveryGreen).scaleEffect(0.8)
                 }
             }
 
             HStack(spacing: 10) {
                 Button {
+                    WhoopTheme.hapticLight()
                     if ble.connectionState == .scanning {
                         ble.stopScan()
                     } else {
@@ -155,45 +252,58 @@ struct DeviceSheetView: View {
                     }
                 } label: {
                     Text(ble.connectionState == .scanning ? "STOP SCAN" : "SCAN FOR VITRO")
-                        .whoopHeader(color: WhoopTheme.bgPrimary, size: 11)
+                        .font(.system(size: 11, weight: .heavy))
+                        .tracking(1.3)
+                        .foregroundColor(WhoopTheme.bgPrimary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                         .background(WhoopTheme.recoveryGreen)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .buttonStyle(.plain)
 
                 Button {
+                    WhoopTheme.hapticLight()
                     ble.reconnectLastKnown()
                 } label: {
                     Text("RECONNECT")
-                        .whoopHeader(color: WhoopTheme.textPrimary, size: 11)
+                        .font(.system(size: 11, weight: .heavy))
+                        .tracking(1.3)
+                        .foregroundColor(WhoopTheme.textPrimary)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .background(WhoopTheme.bgElevated)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
+                        )
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
+                .buttonStyle(.plain)
             }
 
             if !ble.discoveredBands.isEmpty {
                 ForEach(ble.discoveredBands) { band in
                     Button {
+                        WhoopTheme.hapticLight()
                         ble.connect(to: band)
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(band.name)
-                                    .font(.system(size: 14, weight: .bold))
+                                    .font(.system(size: 14, weight: .heavy))
                                     .foregroundColor(WhoopTheme.textPrimary)
                                 Text(band.macAddress ?? band.id.uuidString.prefix(13).description)
-                                    .font(.system(size: 11, design: .monospaced))
+                                    .font(.system(size: 10.5, design: .monospaced))
                                     .foregroundColor(WhoopTheme.textMuted)
                             }
                             Spacer()
                             Text("\(band.rssi) dBm")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 11, weight: .bold).width(.condensed))
+                                .monospacedDigit()
                                 .foregroundColor(WhoopTheme.textSecondary)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .bold))
+                                .font(.system(size: 10.5, weight: .bold))
                                 .foregroundColor(WhoopTheme.recoveryGreen)
                         }
                         .padding(12)
@@ -203,17 +313,19 @@ struct DeviceSheetView: View {
                     .buttonStyle(.plain)
                 }
             } else {
-                Text("Disconnect G Band / nRF Connect first so VITRO advertises over Bluetooth LE.")
-                    .font(.system(size: 12))
-                    .foregroundColor(WhoopTheme.textSecondary)
+                Text("Ensure G Band or nRF Connect is disconnected so VITRO advertises over Bluetooth LE.")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(WhoopTheme.textMuted)
             }
         }
         .whoopCard()
     }
 
+    // MARK: - Quick Hardware Controls
+
     private var quickActionsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("DEVICE CONTROLS")
+            Text("HARDWARE CONTROLS")
                 .whoopHeader()
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -223,7 +335,7 @@ struct DeviceSheetView: View {
                 actionButton(title: "FIND BAND", icon: "waveform", color: WhoopTheme.strainBlue) {
                     ble.vibrateBand()
                 }
-                actionButton(title: "SYNC TIME", icon: "clock.fill", color: WhoopTheme.textPrimary) {
+                actionButton(title: "SYNC CLOCK", icon: "clock.fill", color: WhoopTheme.textPrimary) {
                     ble.syncTime()
                 }
                 actionButton(title: "DISCONNECT", icon: "eject.fill", color: WhoopTheme.recoveryRed) {
@@ -235,85 +347,140 @@ struct DeviceSheetView: View {
     }
 
     private func actionButton(title: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            WhoopTheme.hapticLight()
+            action()
+        } label: {
             HStack(spacing: 8) {
                 Image(systemName: icon)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(color)
                 Text(title)
-                    .whoopHeader(color: WhoopTheme.textPrimary, size: 10)
+                    .whoopHeader(color: WhoopTheme.textPrimary, size: 9.5)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
             .background(WhoopTheme.bgElevated)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color.white.opacity(0.06), lineWidth: 0.75)
+            )
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(.plain)
     }
 
+    // MARK: - 24H Firmware Sensor Suite
+
     private var monitoringCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("24H AUTO-MONITORING")
+        VStack(alignment: .leading, spacing: 0) {
+            Text("24H FIRMWARE TELEMETRY")
                 .whoopHeader()
+                .padding(.bottom, 10)
 
-            Toggle(isOn: Binding(
-                get: { store.deviceInfo.autoHRMonitoring },
-                set: { store.deviceInfo.autoHRMonitoring = $0; ble.setAutoHR($0) }
-            )) {
-                Text("Continuous Heart Rate")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(WhoopTheme.textPrimary)
-            }
-            .tint(WhoopTheme.recoveryGreen)
+            sensorToggleRow(
+                icon: "heart.fill",
+                color: WhoopTheme.recoveryRed,
+                title: "Continuous Heart Rate",
+                subtitle: "5-min PPG intervals & Day Strain load",
+                isOn: Binding(
+                    get: { store.deviceInfo.autoHRMonitoring },
+                    set: { store.deviceInfo.autoHRMonitoring = $0; ble.setAutoHR($0) }
+                )
+            )
 
-            Toggle(isOn: Binding(
-                get: { store.deviceInfo.autoHRVMonitoring },
-                set: { store.deviceInfo.autoHRVMonitoring = $0; ble.setAutoHRV($0) }
-            )) {
-                Text("Auto HRV / Recovery")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(WhoopTheme.textPrimary)
-            }
-            .tint(WhoopTheme.recoveryGreen)
+            Divider().overlay(WhoopTheme.divider)
 
-            Toggle(isOn: Binding(
-                get: { store.deviceInfo.autoTempMonitoring },
-                set: { store.deviceInfo.autoTempMonitoring = $0; ble.setAutoTemp($0) }
-            )) {
-                Text("Skin Temperature")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(WhoopTheme.textPrimary)
-            }
-            .tint(WhoopTheme.recoveryGreen)
+            sensorToggleRow(
+                icon: "waveform.path.ecg",
+                color: WhoopTheme.recoveryGreen,
+                title: "Auto HRV & Readiness",
+                subtitle: "Overnight RMSSD autonomic recovery",
+                isOn: Binding(
+                    get: { store.deviceInfo.autoHRVMonitoring },
+                    set: { store.deviceInfo.autoHRVMonitoring = $0; ble.setAutoHRV($0) }
+                )
+            )
+
+            Divider().overlay(WhoopTheme.divider)
+
+            sensorToggleRow(
+                icon: "thermometer.medium",
+                color: WhoopTheme.stressCyan,
+                title: "Wrist Skin Temperature",
+                subtitle: "Continuous thermal baseline tracking",
+                isOn: Binding(
+                    get: { store.deviceInfo.autoTempMonitoring },
+                    set: { store.deviceInfo.autoTempMonitoring = $0; ble.setAutoTemp($0) }
+                )
+            )
         }
         .whoopCard()
     }
 
+    private func sensorToggleRow(icon: String, color: Color, title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 12.5, weight: .bold))
+                .foregroundColor(color)
+                .frame(width: 28, height: 28)
+                .background(color.opacity(0.14))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundColor(WhoopTheme.textPrimary)
+                Text(subtitle)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(WhoopTheme.textMuted)
+            }
+
+            Spacer()
+
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .tint(WhoopTheme.recoveryGreen)
+        }
+        .padding(.vertical, 9)
+    }
+
+    // MARK: - Zero-Cloud Local Vault
+
     private var dataCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("PRIVACY & DATA")
-                .whoopHeader()
+            HStack {
+                Text("ON-DEVICE VAULT")
+                    .whoopHeader()
+                Spacer()
+                Text("ZERO NETWORK")
+                    .whoopHeader(color: WhoopTheme.recoveryGreen, size: 9)
+            }
 
-            Text("100% offline. Zero cloud servers, zero analytics, zero third-party SDKs. All metrics stay inside this iPhone.")
-                .font(.system(size: 12))
+            Text("100% air-gapped from external servers. Zero analytics, zero third-party SDKs. All raw BLE telemetry stays stored locally on this iPhone.")
+                .font(.system(size: 11.5))
                 .foregroundColor(WhoopTheme.textSecondary)
 
             Button {
+                WhoopTheme.hapticLight()
                 if let url = store.exportJSONURL() {
-                    exportURL = url
-                    showShareSheet = true
+                    exportPayload = ExportBackupPayload(url: url)
                 }
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 12.5, weight: .bold))
                     Text("EXPORT LOCAL BACKUP (JSON)")
-                        .whoopHeader(color: WhoopTheme.textPrimary, size: 10.5)
+                        .whoopHeader(color: WhoopTheme.textPrimary, size: 10)
                 }
                 .foregroundColor(WhoopTheme.textPrimary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(WhoopTheme.bgElevated)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 0.8)
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -324,14 +491,15 @@ struct DeviceSheetView: View {
     private var debugConsoleCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
+                WhoopTheme.hapticLight()
                 withAnimation { showDebugConsole.toggle() }
             } label: {
                 HStack {
-                    Text("BLE PACKET INSPECTOR (\(ble.bleLogs.count))")
+                    Text("RAW BLE PACKET INSPECTOR (\(ble.bleLogs.count))")
                         .whoopHeader()
                     Spacer()
                     Image(systemName: showDebugConsole ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: 10.5, weight: .bold))
                         .foregroundColor(WhoopTheme.textSecondary)
                 }
             }
@@ -340,12 +508,12 @@ struct DeviceSheetView: View {
             if showDebugConsole {
                 HStack {
                     Spacer()
-                    Button("Clear Logs") { ble.clearLogs() }
+                    Button("Clear Frames") { ble.clearLogs() }
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(WhoopTheme.recoveryRed)
                 }
                 if ble.bleLogs.isEmpty {
-                    Text("No BLE frames captured yet.")
+                    Text("No BLE frames captured in this session.")
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundColor(WhoopTheme.textMuted)
                 } else {
@@ -353,7 +521,7 @@ struct DeviceSheetView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
                                 Text(entry.direction.rawValue)
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                     .foregroundColor(entry.direction == .tx ? WhoopTheme.recoveryYellow : (entry.direction == .rx ? WhoopTheme.recoveryGreen : WhoopTheme.strainBlue))
                                 Text(entry.note)
                                     .font(.system(size: 10, weight: .semibold))
@@ -367,7 +535,7 @@ struct DeviceSheetView: View {
                             }
                         }
                         .padding(.vertical, 3)
-                        Divider().background(WhoopTheme.borderSubtle.opacity(0.5))
+                        Divider().overlay(WhoopTheme.divider)
                     }
                 }
             }

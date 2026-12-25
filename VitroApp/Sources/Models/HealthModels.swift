@@ -236,6 +236,13 @@ struct HealthMonitorMetric: Identifiable, Equatable {
     var baselineText: String
     var status: MetricRangeStatus
     var sfSymbol: String
+    var markerPosition: Double = 0.5
+}
+
+struct StressTimelinePoint: Identifiable, Equatable {
+    var id: Date { timestamp }
+    var timestamp: Date
+    var score: Double
 }
 
 struct HRZoneBreakdown: Identifiable, Equatable {

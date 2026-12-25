@@ -152,5 +152,30 @@ final class WhoopMetricsEngineTests: XCTestCase {
             minutesPerSample: 1.0
         )
         XCTAssertGreaterThan(weightedStrain, rawOneMinStrain)
+
+        let stress = WhoopMetricsEngine.computeStressMonitor(for: DailySummary(
+            dateKey: "2026-12-25",
+            recoveryScore: 68,
+            recoveryZone: .green,
+            sleepPerformance: 0,
+            dayStrain: weightedStrain,
+            optimalStrainLow: 13.5,
+            optimalStrainHigh: 17.1,
+            restingHR: 62,
+            hrvMs: 74,
+            avgSpO2: 97.5,
+            skinTempC: 34.2,
+            steps: 600,
+            calories: 150,
+            distanceMeters: 420,
+            sleepSession: nil,
+            originRecords: records,
+            workouts: [],
+            journal: JournalEntry(dateKey: "2026-12-25")
+        ))
+        XCTAssertEqual(stress.level, "LOW")
+        XCTAssertGreaterThan(stress.score, 0.0)
+        XCTAssertLessThan(stress.score, 1.0)
+        XCTAssertEqual(stress.points.count, 6)
     }
 }

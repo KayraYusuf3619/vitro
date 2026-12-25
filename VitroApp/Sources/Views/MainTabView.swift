@@ -11,7 +11,7 @@ enum VitroTab: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .home: return "HOME"
+        case .home: return "OVERVIEW"
         case .sleep: return "SLEEP"
         case .recovery: return "RECOVERY"
         case .strain: return "STRAIN"
@@ -21,11 +21,11 @@ enum VitroTab: Int, CaseIterable, Identifiable {
 
     var sfSymbol: String {
         switch self {
-        case .home: return "square.grid.2x2.fill"
+        case .home: return "dial.medium.fill"
         case .sleep: return "moon.stars.fill"
-        case .recovery: return "circle.circle.fill"
+        case .recovery: return "waveform.path.ecg"
         case .strain: return "flame.fill"
-        case .device: return "waveform.badge.magnifyingglass"
+        case .device: return "dot.radiowaves.left.and.right"
         }
     }
 }
@@ -84,40 +84,68 @@ struct MainTabView: View {
             ForEach(VitroTab.allCases) { tab in
                 let isSelected = (tab != .device && selectedTab == tab)
                 Button {
+                    WhoopTheme.hapticLight()
                     if tab == .device {
                         showDeviceSheet = true
                     } else {
-                        selectedTab = tab
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            selectedTab = tab
+                        }
                     }
                 } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: tab.sfSymbol)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(isSelected ? tabAccent(tab) : WhoopTheme.textMuted)
+                    VStack(spacing: 5) {
+                        // Top active precision bar
+                        Capsule()
+                            .fill(isSelected ? tabAccent(tab) : Color.clear)
+                            .frame(width: 20, height: 2.5)
+                            .shadow(color: isSelected ? tabAccent(tab).opacity(0.6) : .clear, radius: 4)
+
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: tab.sfSymbol)
+                                .font(.system(size: 16, weight: isSelected ? .bold : .medium))
+                                .foregroundColor(isSelected ? tabAccent(tab) : WhoopTheme.textMuted)
+
+                            if tab == .device && ble.connectionState == .connected {
+                                Circle()
+                                    .fill(WhoopTheme.recoveryGreen)
+                                    .frame(width: 5.5, height: 5.5)
+                                    .offset(x: 3, y: -1)
+                            }
+                        }
+                        .frame(height: 18)
+
                         Text(tab.title)
-                            .font(.system(size: 9, weight: .bold))
-                            .tracking(0.8)
+                            .font(.system(size: 8.5, weight: .bold))
+                            .tracking(1.1)
                             .foregroundColor(isSelected ? WhoopTheme.textPrimary : WhoopTheme.textMuted)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
+                    .padding(.bottom, 6)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 8)
         .background(
-            Rectangle()
-                .fill(WhoopTheme.bgCard)
-                .overlay(
-                    Rectangle()
-                        .fill(WhoopTheme.borderSubtle)
-                        .frame(height: 1),
-                    alignment: .top
-                )
-                .ignoresSafeArea(edges: .bottom)
+            LinearGradient(
+                colors: [Color(hex: 0x0E1117), Color(hex: 0x06080B)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .overlay(
+                Rectangle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.04), Color.white.opacity(0.11), Color.white.opacity(0.04)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(height: 0.75),
+                alignment: .top
+            )
+            .ignoresSafeArea(edges: .bottom)
         )
     }
 

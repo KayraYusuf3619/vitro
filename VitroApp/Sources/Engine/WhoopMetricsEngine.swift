@@ -247,22 +247,51 @@ enum WhoopMetricsEngine {
         let sixthMetric: HealthMonitorMetric
         if let stress = avgStress {
             let status: MetricRangeStatus = stress >= 70 ? .elevated : .withinRange
+            let pos = clamp(0.22 + (Double(stress) / 100.0) * 0.68, min: 0.12, max: 0.90)
             sixthMetric = HealthMonitorMetric(
                 title: "STRESS",
-                valueText: "\(stress)",
+                valueText: String(format: "%.1f / 3.0", min(3.0, Double(stress) / 33.3)),
                 baselineText: stress < 35 ? "Low" : (stress < 65 ? "Moderate" : "High"),
                 status: status,
-                sfSymbol: "brain.head.profile"
+                sfSymbol: "brain.head.profile",
+                markerPosition: pos
             )
         } else {
             sixthMetric = HealthMonitorMetric(
                 title: "CALORIES",
-                valueText: "\(day.calories)",
-                baselineText: "kcal today",
+                valueText: "\(day.calories) kcal",
+                baselineText: "Active burn",
                 status: .withinRange,
-                sfSymbol: "flame.fill"
+                sfSymbol: "flame.fill",
+                markerPosition: 0.52
             )
         }
+
+        let hrvPos: Double = {
+            guard let b = baseHRV, b > 0, day.hrvMs > 0 else { return 0.5 }
+            return clamp(0.5 + ((Double(day.hrvMs) - b) / (b * 0.65)) * 0.35, min: 0.10, max: 0.90)
+        }()
+
+        let rhrPos: Double = {
+            guard let b = baseRHR, b > 0, day.restingHR > 0 else { return 0.5 }
+            return clamp(0.5 + ((Double(day.restingHR) - b) / 14.0) * 0.35, min: 0.10, max: 0.90)
+        }()
+
+        let spo2Pos: Double = {
+            guard day.avgSpO2 > 0 else { return 0.5 }
+            if day.avgSpO2 < 94.0 { return 0.15 }
+            return clamp(0.38 + ((day.avgSpO2 - 95.0) / 5.0) * 0.28, min: 0.30, max: 0.70)
+        }()
+
+        let tempPos: Double = {
+            guard let t = day.skinTempC, t > 0, let b = baseTemp else { return 0.5 }
+            return clamp(0.5 + ((t - b) / 1.4) * 0.36, min: 0.10, max: 0.90)
+        }()
+
+        let stepsPos: Double = {
+            guard let b = baseSteps, b > 0 else { return 0.5 }
+            return clamp(0.32 + (Double(day.steps) / (b * 1.6)) * 0.38, min: 0.12, max: 0.85)
+        }()
 
         return [
             HealthMonitorMetric(
@@ -270,38 +299,103 @@ enum WhoopMetricsEngine {
                 valueText: day.hrvMs > 0 ? "\(day.hrvMs) ms" : "—",
                 baselineText: baseHRV.map { String(format: "avg %.0f", $0) } ?? "Calibrating",
                 status: hrvStatus,
-                sfSymbol: "waveform.path.ecg"
+                sfSymbol: "waveform.path.ecg",
+                markerPosition: hrvPos
             ),
             HealthMonitorMetric(
                 title: "RHR",
                 valueText: day.restingHR > 0 ? "\(day.restingHR) bpm" : "—",
                 baselineText: baseRHR.map { String(format: "avg %.0f", $0) } ?? "Calibrating",
                 status: rhrStatus,
-                sfSymbol: "heart.fill"
+                sfSymbol: "heart.fill",
+                markerPosition: rhrPos
             ),
             HealthMonitorMetric(
                 title: "SpO₂",
                 valueText: day.avgSpO2 > 0 ? String(format: "%.1f%%", day.avgSpO2) : "—",
                 baselineText: baseSpO2.map { String(format: "avg %.1f%%", $0) } ?? "Calibrating",
                 status: spo2Status,
-                sfSymbol: "drop.fill"
+                sfSymbol: "drop.fill",
+                markerPosition: spo2Pos
             ),
             HealthMonitorMetric(
                 title: "SKIN TEMP",
                 valueText: (day.skinTempC ?? 0) > 0 ? String(format: "%.1f°C", day.skinTempC ?? 0) : "—",
                 baselineText: baseTemp.map { String(format: "avg %.1f°", $0) } ?? "Calibrating",
                 status: tempStatus,
-                sfSymbol: "thermometer.medium"
+                sfSymbol: "thermometer.medium",
+                markerPosition: tempPos
             ),
             HealthMonitorMetric(
                 title: "STEPS",
                 valueText: "\(day.steps)",
                 baselineText: baseSteps.map { String(format: "avg %.0f", $0) } ?? "Calibrating",
                 status: stepsStatus,
-                sfSymbol: "figure.walk"
+                sfSymbol: "figure.walk",
+                markerPosition: stepsPos
             ),
             sixthMetric
         ]
+    }
+
+    /// Computes WHOOP-style 0.0–3.0 physiological Stress Monitor score & 24h timeline from VITRO 5-min records.
+    static func computeStressMonitor(
+        for day: DailySummary,
+        liveBPM: Int? = nil
+    ) -> (score: Double, level: String, updatedText: String, points: [StressTimelinePoint]) {
+        let baseRHR = max(50, day.restingHR > 0 ? day.restingHR : 62)
+        var pts: [StressTimelinePoint] = []
+
+        // Downsample / smooth 5-min records into clean ~15-min intervals for crisp chart rendering
+        let validRecords = day.originRecords.filter { ($0.stress ?? 0) > 0 || $0.avgHeartRate >= 38 }
+        let strideStep = max(1, validRecords.count / 36)
+        var idx = 0
+        while idx < validRecords.count {
+            let rec = validRecords[idx]
+            let rawScore: Double
+            if let s = rec.stress, s > 0 {
+                rawScore = Double(s) / 33.33
+            } else {
+                let hrDelta = Double(max(0, rec.avgHeartRate - baseRHR))
+                let hrvFactor: Double
+                if let hrv = rec.hrvMs, hrv > 0, day.hrvMs > 0 {
+                    hrvFactor = max(-0.3, min(0.5, Double(day.hrvMs - hrv) * 0.015))
+                } else {
+                    hrvFactor = 0.0
+                }
+                rawScore = 0.35 + hrDelta * 0.036 + hrvFactor
+            }
+            let clamped = (clamp(rawScore, min: 0.1, max: 3.0) * 10.0).rounded() / 10.0
+            pts.append(StressTimelinePoint(timestamp: rec.timestamp, score: clamped))
+            idx += strideStep
+        }
+
+        let currentScore: Double
+        let updatedText: String
+        if let live = liveBPM, live >= 38 {
+            let liveDelta = Double(max(0, live - baseRHR))
+            currentScore = (clamp(0.4 + liveDelta * 0.038, min: 0.1, max: 3.0) * 10.0).rounded() / 10.0
+            updatedText = "LIVE"
+        } else if let lastRec = validRecords.last, let lastPt = pts.last {
+            currentScore = lastPt.score
+            let df = DateFormatter()
+            df.dateFormat = "HH:mm"
+            updatedText = "UPDATED \(df.string(from: lastRec.timestamp))"
+        } else {
+            currentScore = 0.0
+            updatedText = "NO DATA"
+        }
+
+        let level: String
+        if currentScore < 1.0 {
+            level = "LOW"
+        } else if currentScore < 2.0 {
+            level = "MEDIUM"
+        } else {
+            level = "HIGH"
+        }
+
+        return (currentScore, level, updatedText, pts)
     }
 
     static func rollingAverageHRV(_ history: [DailySummary], excluding dateKey: String) -> Double? {
