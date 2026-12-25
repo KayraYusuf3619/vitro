@@ -1,0 +1,7 @@
+Vitro.xcodeproj/
+build/
+Payload/
+*.ipa
+*.xcarchive
+.DS_Store
+DerivedData/
