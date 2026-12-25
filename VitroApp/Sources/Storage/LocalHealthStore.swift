@@ -261,7 +261,10 @@ final class LocalHealthStore: ObservableObject {
         let sleepMins     = [442, 398, 476, 381, 355, 428, 459, 488, 416, 405, 449, 471, 434, 468]
         let stepSeeds     = [9240, 13480, 7820, 11210, 4910, 8960, 10840, 14920, 8450, 10120, 11850, 8240, 10940, 9640]
 
-        return (0..<14).map { idx in
+        var results: [DailySummary] = []
+        results.reserveCapacity(14)
+
+        for idx in 0..<14 {
             let daysAgo = 13 - idx
             let dayDate = cal.date(byAdding: .day, value: -daysAgo, to: today) ?? today
             let key = DateKeyFormatter.key(for: dayDate)
@@ -276,9 +279,12 @@ final class LocalHealthStore: ObservableObject {
             let rem = Int(Double(totalSleep) * 0.24)
             let light = max(0, totalSleep - deep - rem)
             let awake = 24 + (idx % 19)
-            let bedtime = cal.date(byAdding: .minute, value: -(totalSleep + awake + 410), to: cal.date(byAdding: .hour, value: 14, to: dayDate) ?? dayDate) ?? dayDate
+            let anchor2PM = cal.date(byAdding: .hour, value: 14, to: dayDate) ?? dayDate
+            let bedtime = cal.date(byAdding: .minute, value: -(totalSleep + awake + 410), to: anchor2PM) ?? dayDate
             let wakeTime = bedtime.addingTimeInterval(Double(totalSleep + awake) * 60.0)
             let sleepNeed = profile.baseSleepNeedMinutes + (idx % 2 == 0 ? 15 : 30)
+            let effRaw = (Double(totalSleep) / Double(totalSleep + awake) * 100.0).rounded()
+            let efficiency = min(97, Int(effRaw))
 
             let segments = buildDemoSleepSegments(bedtime: bedtime, wakeTime: wakeTime, totalMinutes: totalSleep + awake)
             let sleepSession = SleepSession(
@@ -289,33 +295,46 @@ final class LocalHealthStore: ObservableObject {
                 deepMinutes: deep,
                 remMinutes: rem,
                 qualityScore: min(98, 72 + rec / 4),
-                efficiencyPercent: min(97, Int((Double(totalSleep) / Double(totalSleep + awake) * 100.0).rounded())),
+                efficiencyPercent: efficiency,
                 sleepNeedMinutes: sleepNeed,
                 segments: segments
             )
 
             let origin = buildDemoOriginRecords(dayDate: dayDate, rhr: rhr, maxHR: profile.maxHR, seed: idx)
-            let workouts: [WorkoutSession] = (idx == 13) ? [
-                WorkoutSession(
+            var workouts: [WorkoutSession] = []
+            if idx == 13 {
+                let runStart = cal.date(byAdding: .hour, value: 8, to: dayDate) ?? dayDate
+                let runEnd = cal.date(byAdding: .minute, value: 522, to: dayDate) ?? dayDate
+                var hrSamples: [HeartRateSample] = []
+                for m in 0..<42 {
+                    let bpm = min(176, 128 + Int(Double(m) * 0.9) + ((m % 5) * 3))
+                    hrSamples.append(HeartRateSample(
+                        timestamp: runStart.addingTimeInterval(Double(m * 60)),
+                        bpm: bpm
+                    ))
+                }
+                workouts.append(WorkoutSession(
                     title: "Morning Run",
                     activityType: .running,
-                    startDate: cal.date(byAdding: .hour, value: 8, to: dayDate) ?? dayDate,
-                    endDate: cal.date(byAdding: .minute, value: 522, to: dayDate) ?? dayDate,
+                    startDate: runStart,
+                    endDate: runEnd,
                     avgHR: 151,
                     maxHR: 176,
                     strain: 11.4,
                     calories: 468,
-                    hrSamples: (0..<42).map { m in
-                        HeartRateSample(
-                            timestamp: (cal.date(byAdding: .hour, value: 8, to: dayDate) ?? dayDate).addingTimeInterval(Double(m * 60)),
-                            bpm: min(176, 128 + Int(Double(m) * 0.9) + ((m % 5) * 3))
-                        )
-                    }
-                )
-            ] : []
+                    hrSamples: hrSamples
+                ))
+            }
 
             let target = WhoopMetricsEngine.optimalStrainRange(for: rec)
-            return DailySummary(
+            let steps = stepSeeds[idx]
+            let spo2 = 96.4 + Double(idx % 3) * 0.7
+            let temp = 36.3 + Double((idx % 5) - 2) * 0.1
+            let calories = 1850 + Int(strain * 62.0)
+            let distance = Int(Double(steps) * 0.76)
+            let tags: [JournalTag] = idx == 13 ? [.hydrated, .caffeine] : []
+
+            results.append(DailySummary(
                 dateKey: key,
                 recoveryScore: rec,
                 recoveryZone: zone,
@@ -325,17 +344,18 @@ final class LocalHealthStore: ObservableObject {
                 optimalStrainHigh: target.high,
                 restingHR: rhr,
                 hrvMs: hrv,
-                avgSpO2: 96.4 + Double(idx % 3) * 0.7,
-                skinTempC: 36.3 + Double((idx % 5) - 2) * 0.1,
-                steps: stepSeeds[idx],
-                calories: 1850 + Int(strain * 62),
-                distanceMeters: Int(Double(stepSeeds[idx]) * 0.76),
+                avgSpO2: spo2,
+                skinTempC: temp,
+                steps: steps,
+                calories: calories,
+                distanceMeters: distance,
                 sleepSession: sleepSession,
                 originRecords: origin,
                 workouts: workouts,
-                journal: JournalEntry(dateKey: key, tags: idx == 13 ? [.hydrated, .caffeine] : [])
-            )
+                journal: JournalEntry(dateKey: key, tags: tags)
+            ))
         }
+        return results
     }
 
     private static func buildDemoSleepSegments(bedtime: Date, wakeTime: Date, totalMinutes: Int) -> [SleepStageSegment] {
