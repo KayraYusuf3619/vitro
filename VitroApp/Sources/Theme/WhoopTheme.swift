@@ -64,13 +64,19 @@ extension Color {
 struct WhoopHeaderModifier: ViewModifier {
     var color: Color = WhoopTheme.textSecondary
     var size: CGFloat = 11
+    var preserveCase: Bool = false
 
     func body(content: Content) -> some View {
-        content
-            .font(.system(size: size, weight: .semibold))
-            .tracking(1.4)
-            .textCase(.uppercase)
-            .foregroundColor(color)
+        Group {
+            if preserveCase {
+                content
+            } else {
+                content.textCase(.uppercase)
+            }
+        }
+        .font(.system(size: size, weight: .semibold))
+        .tracking(1.4)
+        .foregroundColor(color)
     }
 }
 
@@ -104,8 +110,8 @@ struct WhoopCardModifier: ViewModifier {
 }
 
 extension View {
-    func whoopHeader(color: Color = WhoopTheme.textSecondary, size: CGFloat = 11) -> some View {
-        modifier(WhoopHeaderModifier(color: color, size: size))
+    func whoopHeader(color: Color = WhoopTheme.textSecondary, size: CGFloat = 11, preserveCase: Bool = false) -> some View {
+        modifier(WhoopHeaderModifier(color: color, size: size, preserveCase: preserveCase))
     }
 
     func whoopMetric(size: CGFloat = 28, weight: Font.Weight = .bold, color: Color = WhoopTheme.textPrimary) -> some View {

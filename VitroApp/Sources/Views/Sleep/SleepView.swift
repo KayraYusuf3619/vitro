@@ -22,11 +22,33 @@ struct SleepView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
-                    HStack {
-                        Text("SLEEP")
-                            .whoopHeader(color: WhoopTheme.textPrimary, size: 14)
-                        Spacer()
-                        BandStatusPill(ble: ble, store: store, action: onOpenDevice)
+                    ZStack {
+                        HStack {
+                            Text("SLEEP")
+                                .whoopHeader(color: WhoopTheme.textPrimary, size: 14)
+                            Spacer()
+                            BandStatusPill(ble: ble, store: store, action: onOpenDevice)
+                        }
+
+                        HStack(spacing: 10) {
+                            Button { store.switchDate(byDays: -1) } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(WhoopTheme.textSecondary)
+                                    .padding(6)
+                            }
+
+                            Text(DateKeyFormatter.displayLabel(for: store.selectedDateKey))
+                                .whoopHeader(color: WhoopTheme.textPrimary, size: 12)
+
+                            Button { store.switchDate(byDays: 1) } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(store.selectedDateKey == DateKeyFormatter.key(for: Date()) ? WhoopTheme.textMuted.opacity(0.4) : WhoopTheme.textSecondary)
+                                    .padding(6)
+                            }
+                            .disabled(store.selectedDateKey == DateKeyFormatter.key(for: Date()))
+                        }
                     }
 
                     if let sleep = sleep {
@@ -71,6 +93,9 @@ struct SleepView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
+            }
+            .refreshable {
+                ble.syncAll()
             }
         }
     }

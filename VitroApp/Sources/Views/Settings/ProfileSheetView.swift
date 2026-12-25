@@ -25,7 +25,12 @@ struct ProfileSheetView: View {
 
                     Section {
                         Stepper("Max HR: \(draft.maxHR) bpm", value: $draft.maxHR, in: 130...225)
-                        Stepper("Sleep Need: \(draft.baseSleepNeedMinutes / 60)h \(draft.baseSleepNeedMinutes % 60)m", value: $draft.baseSleepNeedMinutes, in: 300...660, step: 15)
+                        Button("Auto-Set Max HR from Age (\(max(130, min(225, 220 - draft.age))) bpm)") {
+                            draft.maxHR = max(130, min(225, 220 - draft.age))
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(WhoopTheme.recoveryGreen)
+                        Stepper("Sleep Need: \(draft.baseSleepNeedMinutes / 60)h \(String(format: "%02d", draft.baseSleepNeedMinutes % 60))m", value: $draft.baseSleepNeedMinutes, in: 300...660, step: 15)
                         Stepper("Step Goal: \(draft.stepGoal)", value: $draft.stepGoal, in: 2000...30000, step: 500)
                     } header: {
                         Text("GOALS & ZONES")

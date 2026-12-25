@@ -67,17 +67,21 @@ struct HomeView: View {
     // MARK: - Header
 
     private var headerBar: some View {
-        HStack {
-            Button(action: onOpenProfile) {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 22, weight: .medium))
-                    .foregroundColor(WhoopTheme.textPrimary)
+        ZStack {
+            HStack {
+                Button(action: onOpenProfile) {
+                    Image(systemName: "person.crop.circle")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundColor(WhoopTheme.textPrimary)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                BandStatusPill(ble: ble, store: store, action: onOpenDevice)
             }
-            .buttonStyle(.plain)
 
-            Spacer()
-
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
                 Button { store.switchDate(byDays: -1) } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 12, weight: .bold))
@@ -96,10 +100,6 @@ struct HomeView: View {
                 }
                 .disabled(store.selectedDateKey == DateKeyFormatter.key(for: Date()))
             }
-
-            Spacer()
-
-            BandStatusPill(ble: ble, store: store, action: onOpenDevice)
         }
         .padding(.vertical, 4)
     }
@@ -177,10 +177,10 @@ struct HomeView: View {
                     .frame(width: 110, height: 44)
                 } else {
                     VStack(alignment: .trailing, spacing: 2) {
-                        Text(ble.liveSpO2.map { "\($0)%" } ?? String(format: "%.1f%%", day.avgSpO2))
+                        Text(ble.liveSpO2.map { "\($0)%" } ?? (day.avgSpO2 > 0 ? String(format: "%.1f%%", day.avgSpO2) : "—"))
                             .whoopMetric(size: 22, color: WhoopTheme.strainBlue)
                         Text("SpO₂")
-                            .whoopHeader(size: 10)
+                            .whoopHeader(size: 10, preserveCase: true)
                     }
                 }
             }
@@ -218,10 +218,10 @@ struct HomeView: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: ble.isMeasuringSpO2 ? "stop.fill" : "lungs.fill")
+                        Image(systemName: ble.isMeasuringSpO2 ? "stop.fill" : "drop.fill")
                             .font(.system(size: 11, weight: .bold))
                         Text(ble.isMeasuringSpO2 ? "STOP SpO₂" : "MEASURE SpO₂")
-                            .whoopHeader(color: ble.isMeasuringSpO2 ? WhoopTheme.strainBlue : WhoopTheme.textPrimary, size: 10)
+                            .whoopHeader(color: ble.isMeasuringSpO2 ? WhoopTheme.strainBlue : WhoopTheme.textPrimary, size: 10, preserveCase: true)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
@@ -243,11 +243,11 @@ struct HomeView: View {
                     .whoopHeader()
                 Spacer()
                 HStack(spacing: 5) {
-                    Image(systemName: inRangeCount == 5 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    Image(systemName: inRangeCount == monitorMetrics.count ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(inRangeCount == 5 ? WhoopTheme.recoveryGreen : WhoopTheme.recoveryYellow)
-                    Text("\(inRangeCount)/5 WITHIN RANGE")
-                        .whoopHeader(color: inRangeCount == 5 ? WhoopTheme.recoveryGreen : WhoopTheme.recoveryYellow, size: 10)
+                        .foregroundColor(inRangeCount == monitorMetrics.count ? WhoopTheme.recoveryGreen : WhoopTheme.recoveryYellow)
+                    Text("\(inRangeCount)/\(monitorMetrics.count) WITHIN RANGE")
+                        .whoopHeader(color: inRangeCount == monitorMetrics.count ? WhoopTheme.recoveryGreen : WhoopTheme.recoveryYellow, size: 10)
                 }
             }
 
@@ -264,7 +264,7 @@ struct HomeView: View {
                             )
                         VStack(alignment: .leading, spacing: 1) {
                             Text(m.title)
-                                .whoopHeader(size: 9)
+                                .whoopHeader(size: 9, preserveCase: m.title == "SpO₂")
                             Text(m.valueText)
                                 .font(.system(size: 15, weight: .bold, design: .rounded))
                                 .monospacedDigit()

@@ -20,8 +20,14 @@ struct BandStatusPill: View {
             }
             return "LIVE"
         }
+        if ble.connectionState == .connecting || ble.connectionState == .authenticating {
+            return "SYNC..."
+        }
         if store.isDemoMode {
             return "DEMO"
+        }
+        if ble.hasPairedBand || !store.deviceInfo.macAddress.isEmpty {
+            return "OFFLINE"
         }
         return "PAIR"
     }

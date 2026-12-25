@@ -8,8 +8,7 @@ struct StrainView: View {
 
     private var day: DailySummary { store.currentSummary }
     private var zones: [HRZoneBreakdown] {
-        let hrs = day.originRecords.flatMap { $0.heartRates }
-        return WhoopMetricsEngine.computeHRZones(heartRates: hrs, maxHR: store.profile.maxHR, minutesPerSample: 1.0)
+        WhoopMetricsEngine.computeHRZones(from: day.originRecords, maxHR: store.profile.maxHR)
     }
 
     var body: some View {
@@ -25,11 +24,33 @@ struct StrainView: View {
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
-                    HStack {
-                        Text("STRAIN")
-                            .whoopHeader(color: WhoopTheme.textPrimary, size: 14)
-                        Spacer()
-                        BandStatusPill(ble: ble, store: store, action: onOpenDevice)
+                    ZStack {
+                        HStack {
+                            Text("STRAIN")
+                                .whoopHeader(color: WhoopTheme.textPrimary, size: 14)
+                            Spacer()
+                            BandStatusPill(ble: ble, store: store, action: onOpenDevice)
+                        }
+
+                        HStack(spacing: 10) {
+                            Button { store.switchDate(byDays: -1) } label: {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(WhoopTheme.textSecondary)
+                                    .padding(6)
+                            }
+
+                            Text(DateKeyFormatter.displayLabel(for: store.selectedDateKey))
+                                .whoopHeader(color: WhoopTheme.textPrimary, size: 12)
+
+                            Button { store.switchDate(byDays: 1) } label: {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(store.selectedDateKey == DateKeyFormatter.key(for: Date()) ? WhoopTheme.textMuted.opacity(0.4) : WhoopTheme.textSecondary)
+                                    .padding(6)
+                            }
+                            .disabled(store.selectedDateKey == DateKeyFormatter.key(for: Date()))
+                        }
                     }
 
                     WhoopRingGauge(
@@ -103,6 +124,9 @@ struct StrainView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
+            }
+            .refreshable {
+                ble.syncAll()
             }
         }
         .fullScreenCover(isPresented: $showLiveWorkout) {

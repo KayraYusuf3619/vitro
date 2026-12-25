@@ -99,7 +99,7 @@ final class LocalHealthStore: ObservableObject {
         if !allHR.isEmpty {
             let sorted = allHR.sorted()
             day.restingHR = sorted[max(0, sorted.count / 10)]
-            day.dayStrain = WhoopMetricsEngine.computeStrain(heartRates: allHR, maxHR: profile.maxHR, minutesPerSample: 1.0)
+            day.dayStrain = WhoopMetricsEngine.computeStrain(from: records, maxHR: profile.maxHR)
         }
         let hrvVals = records.compactMap { $0.hrvMs }.filter { $0 > 0 }
         if !hrvVals.isEmpty {
@@ -144,7 +144,17 @@ final class LocalHealthStore: ObservableObject {
 
     func updateProfile(_ newProfile: UserProfile) {
         profile = newProfile
-        save()
+        for i in summaries.indices {
+            if !summaries[i].originRecords.isEmpty {
+                summaries[i].dayStrain = WhoopMetricsEngine.computeStrain(from: summaries[i].originRecords, maxHR: profile.maxHR)
+            }
+            var copy = summaries[i]
+            recomputeScores(for: &copy)
+            summaries[i] = copy
+        }
+        if !isDemoMode {
+            save()
+        }
     }
 
     func clearAllData() {
@@ -200,14 +210,18 @@ final class LocalHealthStore: ObservableObject {
 
     private func recomputeScores(for day: inout DailySummary) {
         let baseHRV = WhoopMetricsEngine.rollingAverageHRV(summaries, excluding: day.dateKey)
+            ?? (day.hrvMs > 0 ? Double(day.hrvMs) : 62.0)
         let baseRHR = WhoopMetricsEngine.rollingAverageRHR(summaries, excluding: day.dateKey)
-        if day.hrvMs > 0 || day.restingHR > 0 || day.sleepPerformance > 0 {
+            ?? (day.restingHR > 0 ? Double(day.restingHR) : 58.0)
+
+        let hasSleep = day.sleepSession != nil && day.sleepPerformance > 0
+        if day.hrvMs > 0 || day.restingHR > 0 || hasSleep {
             let rec = WhoopMetricsEngine.computeRecovery(
                 hrvMs: day.hrvMs > 0 ? day.hrvMs : Int(baseHRV),
                 baselineHRV: baseHRV,
                 restingHR: day.restingHR > 0 ? day.restingHR : Int(baseRHR),
                 baselineRHR: baseRHR,
-                sleepPerformance: day.sleepPerformance > 0 ? day.sleepPerformance : 75,
+                sleepPerformance: hasSleep ? day.sleepPerformance : nil,
                 avgSpO2: day.avgSpO2 > 0 ? day.avgSpO2 : 97.5
             )
             day.recoveryScore = rec
@@ -246,6 +260,15 @@ final class LocalHealthStore: ObservableObject {
             summaries = state.summaries
             profile = state.profile
             deviceInfo = state.deviceInfo
+            // Recompute derived scores on load so formula upgrades fix cached summaries immediately
+            for i in summaries.indices {
+                if !summaries[i].originRecords.isEmpty {
+                    summaries[i].dayStrain = WhoopMetricsEngine.computeStrain(from: summaries[i].originRecords, maxHR: profile.maxHR)
+                }
+                var copy = summaries[i]
+                recomputeScores(for: &copy)
+                summaries[i] = copy
+            }
         }
     }
 

@@ -18,26 +18,28 @@ struct WhoopRingGauge: View {
                 Circle()
                     .stroke(WhoopTheme.bgElevated, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
 
-                // Subtle outer halo
-                Circle()
-                    .trim(from: 0, to: CGFloat(max(0.02, min(1.0, progress))))
-                    .stroke(color.opacity(0.22), style: StrokeStyle(lineWidth: lineWidth + 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+                if progress > 0.001 {
+                    // Subtle outer halo
+                    Circle()
+                        .trim(from: 0, to: CGFloat(min(1.0, progress)))
+                        .stroke(color.opacity(0.22), style: StrokeStyle(lineWidth: lineWidth + 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
 
-                // Main active arc
-                Circle()
-                    .trim(from: 0, to: CGFloat(max(0.02, min(1.0, progress))))
-                    .stroke(
-                        AngularGradient(
-                            gradient: Gradient(colors: [color.opacity(0.75), color]),
-                            center: .center,
-                            startAngle: .degrees(0),
-                            endAngle: .degrees(360 * max(0.02, min(1.0, progress)))
-                        ),
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.7), value: progress)
+                    // Main active arc
+                    Circle()
+                        .trim(from: 0, to: CGFloat(min(1.0, progress)))
+                        .stroke(
+                            AngularGradient(
+                                gradient: Gradient(colors: [color.opacity(0.75), color]),
+                                center: .center,
+                                startAngle: .degrees(0),
+                                endAngle: .degrees(360 * min(1.0, progress))
+                            ),
+                            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .animation(.easeOut(duration: 0.7), value: progress)
+                }
 
                 // Center numeric readout
                 VStack(spacing: 0) {
@@ -83,8 +85,8 @@ struct WhoopTriadGaugesView: View {
             } label: {
                 WhoopRingGauge(
                     title: "SLEEP",
-                    valueText: "\(sleepPercent)",
-                    unitText: "%",
+                    valueText: sleepPercent > 0 ? "\(sleepPercent)" : "—",
+                    unitText: sleepPercent > 0 ? "%" : nil,
                     progress: Double(sleepPercent) / 100.0,
                     color: WhoopTheme.sleepBlue,
                     size: 98,

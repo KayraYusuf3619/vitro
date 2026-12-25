@@ -98,7 +98,7 @@ struct DeviceSheetView: View {
                     .whoopHeader(color: ble.connectionState == .connected ? WhoopTheme.recoveryGreen : WhoopTheme.textSecondary, size: 11)
                 if let pct = store.deviceInfo.batteryPercent {
                     HStack(spacing: 6) {
-                        Image(systemName: store.deviceInfo.powerMode == .charging ? "battery.100.bolt" : "battery.75")
+                        Image(systemName: batterySymbol(for: pct))
                             .foregroundColor(pct > 20 ? WhoopTheme.recoveryGreen : WhoopTheme.recoveryRed)
                         Text("\(pct)% BATTERY")
                             .font(.system(size: 15, weight: .bold, design: .rounded))
@@ -120,6 +120,19 @@ struct DeviceSheetView: View {
         }
         .frame(maxWidth: .infinity)
         .whoopCard()
+    }
+
+    private func batterySymbol(for pct: Int) -> String {
+        if store.deviceInfo.powerMode == .charging {
+            return "battery.100.bolt"
+        }
+        switch pct {
+        case 85...100: return "battery.100"
+        case 60..<85: return "battery.75"
+        case 35..<60: return "battery.50"
+        case 15..<35: return "battery.25"
+        default: return "battery.0"
+        }
     }
 
     private var scannerCard: some View {
@@ -293,6 +306,7 @@ struct DeviceSheetView: View {
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 13, weight: .bold))
                     Text("EXPORT LOCAL BACKUP (JSON)")
                         .whoopHeader(color: WhoopTheme.textPrimary, size: 10.5)
                 }

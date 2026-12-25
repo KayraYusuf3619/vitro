@@ -110,7 +110,7 @@ struct MainTabView: View {
         .padding(.bottom, 10)
         .background(
             Rectangle()
-                .fill(WhoopTheme.bgCard.opacity(0.96))
+                .fill(WhoopTheme.bgCard)
                 .overlay(
                     Rectangle()
                         .fill(WhoopTheme.borderSubtle)

@@ -85,20 +85,21 @@ struct LiveWorkoutView: View {
                 VStack(spacing: 8) {
                     Text("HEART RATE")
                         .whoopHeader()
-                    Text(currentBPM > 0 ? "\(currentBPM)" : "—")
-                        .font(.system(size: 86, weight: .bold, design: .rounded))
+                    Text(currentBPM > 0 ? "\(currentBPM)" : "--")
+                        .font(.system(size: currentBPM > 0 ? 86 : 64, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundColor(WhoopTheme.textPrimary)
-                    Text("ZONE \(currentZone)")
-                        .whoopHeader(color: WhoopTheme.color(for: currentZone), size: 13)
+                        .foregroundColor(currentBPM > 0 ? WhoopTheme.textPrimary : WhoopTheme.textMuted)
+                    Text(currentBPM > 0 ? "ZONE \(currentZone)" : "WAITING FOR HR")
+                        .whoopHeader(color: currentBPM > 0 ? WhoopTheme.color(for: currentZone) : WhoopTheme.textMuted, size: 13)
                 }
 
                 // Zone 1–5 live strip
                 HStack(spacing: 4) {
                     ForEach(1...5, id: \.self) { z in
+                        let active = currentBPM > 0 && z == currentZone
                         RoundedRectangle(cornerRadius: 4)
-                            .fill(WhoopTheme.color(for: z).opacity(z == currentZone ? 1.0 : 0.25))
-                            .frame(height: z == currentZone ? 14 : 8)
+                            .fill(WhoopTheme.color(for: z).opacity(active ? 1.0 : 0.25))
+                            .frame(height: active ? 14 : 8)
                             .animation(.easeInOut(duration: 0.25), value: currentZone)
                     }
                 }
@@ -149,7 +150,7 @@ struct LiveWorkoutView: View {
 
     private var averageBPMText: String {
         let valid = samples.map { $0.bpm }.filter { $0 > 0 }
-        guard !valid.isEmpty else { return "—" }
+        guard !valid.isEmpty else { return "--" }
         return "\(valid.reduce(0, +) / valid.count)"
     }
 

@@ -56,6 +56,11 @@ final class VitroBLEManager: NSObject, ObservableObject {
     private var isFetchingOrigin: Bool = false
     private var notifyEnabled: Bool = false
     private var authSent: Bool = false
+    private var didAttemptAutoReconnect: Bool = false
+
+    var hasPairedBand: Bool {
+        UserDefaults.standard.string(forKey: lastPeripheralKey) != nil
+    }
 
     private var syncQueueTask: Task<Void, Never>?
 
@@ -114,11 +119,11 @@ final class VitroBLEManager: NSObject, ObservableObject {
         central.connect(peripheral, options: nil)
     }
 
-    func reconnectLastKnown() {
+    func reconnectLastKnown(silent: Bool = false) {
         guard central.state == .poweredOn else { return }
         guard let saved = UserDefaults.standard.string(forKey: lastPeripheralKey),
               let uuid = UUID(uuidString: saved) else {
-            startScan()
+            if !silent { startScan() }
             return
         }
         let found = central.retrievePeripherals(withIdentifiers: [uuid])
@@ -128,7 +133,7 @@ final class VitroBLEManager: NSObject, ObservableObject {
             p.delegate = self
             log(.info, hex: "", note: "Reconnecting to saved VITRO...")
             central.connect(p, options: nil)
-        } else {
+        } else if !silent {
             startScan()
         }
     }
@@ -455,6 +460,10 @@ extension VitroBLEManager: CBCentralManagerDelegate {
             case .poweredOn:
                 if self.connectionState == .bluetoothOff {
                     self.connectionState = .disconnected
+                }
+                if !self.didAttemptAutoReconnect && self.connectedPeripheral == nil && self.hasPairedBand {
+                    self.didAttemptAutoReconnect = true
+                    self.reconnectLastKnown(silent: true)
                 }
             case .poweredOff:
                 self.connectionState = .bluetoothOff
