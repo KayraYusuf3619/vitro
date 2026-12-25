@@ -74,6 +74,16 @@ struct HomeView: View {
             .refreshable {
                 ble.syncAll()
             }
+
+            // Status-bar fade scrim so scrolled cards never collide with clock / Dynamic Island
+            LinearGradient(
+                colors: [WhoopTheme.bgPrimary, WhoopTheme.bgPrimary.opacity(0.82), Color.clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 56)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
         }
         .fullScreenCover(isPresented: $showLiveWorkout) {
             LiveWorkoutView(store: store, ble: ble)
@@ -613,12 +623,13 @@ struct HomeView: View {
                     }
                 }
                 .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisMarks(values: .automatic(desiredCount: 3)) { _ in
                         AxisValueLabel(format: .dateTime.hour().minute())
                             .font(.system(size: 9, weight: .semibold).width(.condensed))
                             .foregroundStyle(WhoopTheme.textMuted)
                     }
                 }
+                .padding(.trailing, 10)
                 .frame(height: 116)
             } else {
                 HStack(spacing: 8) {

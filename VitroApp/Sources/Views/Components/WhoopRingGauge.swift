@@ -145,6 +145,8 @@ struct WhoopRingGauge: View {
                         .font(.system(size: max(8.5, size * 0.068), weight: .bold))
                         .tracking(1.2)
                         .foregroundColor(color)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(color.opacity(0.13))

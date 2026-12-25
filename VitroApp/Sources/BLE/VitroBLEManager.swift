@@ -57,6 +57,7 @@ final class VitroBLEManager: NSObject, ObservableObject {
     private var notifyEnabled: Bool = false
     private var authSent: Bool = false
     private var didAttemptAutoReconnect: Bool = false
+    private var userInitiatedDisconnect: Bool = false
 
     var hasPairedBand: Bool {
         UserDefaults.standard.string(forKey: lastPeripheralKey) != nil
@@ -108,6 +109,7 @@ final class VitroBLEManager: NSObject, ObservableObject {
     func connect(to band: DiscoveredBand) {
         stopScan()
         guard let peripheral = peripheralMap[band.id] else { return }
+        userInitiatedDisconnect = false
         connectionState = .connecting
         connectedPeripheral = peripheral
         peripheral.delegate = self
@@ -128,6 +130,7 @@ final class VitroBLEManager: NSObject, ObservableObject {
         }
         let found = central.retrievePeripherals(withIdentifiers: [uuid])
         if let p = found.first {
+            userInitiatedDisconnect = false
             connectionState = .connecting
             connectedPeripheral = p
             p.delegate = self
@@ -139,6 +142,7 @@ final class VitroBLEManager: NSObject, ObservableObject {
     }
 
     func disconnect() {
+        userInitiatedDisconnect = true
         syncQueueTask?.cancel()
         if let p = connectedPeripheral {
             if writeChar != nil {
@@ -150,7 +154,11 @@ final class VitroBLEManager: NSObject, ObservableObject {
     }
 
     func syncAll() {
-        guard connectedPeripheral != nil, writeChar != nil, !isSyncing else { return }
+        guard connectedPeripheral != nil, writeChar != nil else {
+            reconnectLastKnown(silent: true)
+            return
+        }
+        guard !isSyncing else { return }
         isSyncing = true
         syncProgressText = "Syncing..."
         syncQueueTask?.cancel()
@@ -513,6 +521,12 @@ extension VitroBLEManager: CBCentralManagerDelegate {
         Task { @MainActor in
             self.log(.info, hex: "", note: "Disconnected from band.")
             self.cleanupConnection()
+            if !self.userInitiatedDisconnect && central.state == .poweredOn {
+                self.connectedPeripheral = peripheral
+                peripheral.delegate = self
+                self.log(.info, hex: "", note: "Queuing background reconnect...")
+                central.connect(peripheral, options: nil)
+            }
         }
     }
 }

@@ -43,23 +43,34 @@ struct LiveWorkoutView: View {
 
             VStack(spacing: 18) {
                 // Top Telemetry Header
-                HStack {
-                    Button {
-                        WhoopTheme.hapticLight()
-                        stopSession(save: false)
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(WhoopTheme.textPrimary)
-                            .frame(width: 34, height: 34)
-                            .background(WhoopTheme.bgCard)
-                            .overlay(Circle().stroke(Color.white.opacity(0.08), lineWidth: 0.8))
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
+                ZStack {
+                    HStack {
+                        Button {
+                            WhoopTheme.hapticLight()
+                            stopSession(save: false)
+                            dismiss()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(WhoopTheme.textPrimary)
+                                .frame(width: 34, height: 34)
+                                .background(WhoopTheme.bgCard)
+                                .overlay(Circle().stroke(Color.white.opacity(0.08), lineWidth: 0.8))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
 
-                    Spacer()
+                        Spacer()
+
+                        Text(ble.connectionState == .connected ? "BLE LIVE" : "OFFLINE")
+                            .font(.system(size: 9.5, weight: .heavy).width(.condensed))
+                            .tracking(1.0)
+                            .foregroundColor(ble.connectionState == .connected ? WhoopTheme.recoveryGreen : WhoopTheme.textMuted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(WhoopTheme.bgCard)
+                            .clipShape(Capsule())
+                    }
 
                     HStack(spacing: 6) {
                         Circle()
@@ -68,17 +79,6 @@ struct LiveWorkoutView: View {
                         Text("STRAIN COACH")
                             .whoopHeader(color: WhoopTheme.textPrimary, size: 12)
                     }
-
-                    Spacer()
-
-                    Text(ble.connectionState == .connected ? "BLE LIVE" : "OFFLINE")
-                        .font(.system(size: 9.5, weight: .heavy).width(.condensed))
-                        .tracking(1.0)
-                        .foregroundColor(ble.connectionState == .connected ? WhoopTheme.recoveryGreen : WhoopTheme.textMuted)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .background(WhoopTheme.bgCard)
-                        .clipShape(Capsule())
                 }
 
                 // Activity Selector Strip
@@ -140,16 +140,18 @@ struct LiveWorkoutView: View {
 
                 // Live Heart Rate & 5-Zone Telemetry Bar
                 VStack(spacing: 10) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: currentBPM > 0 ? .firstTextBaseline : .center, spacing: 8) {
                         Image(systemName: "heart.fill")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundColor(currentBPM > 0 ? WhoopTheme.recoveryRed : WhoopTheme.textMuted)
-                        Text(currentBPM > 0 ? "\(currentBPM)" : "--")
-                            .whoopMetric(
-                                size: 54,
-                                weight: .heavy,
-                                color: currentBPM > 0 ? WhoopTheme.textPrimary : WhoopTheme.textMuted
-                            )
+                        if currentBPM > 0 {
+                            Text("\(currentBPM)")
+                                .whoopMetric(size: 54, weight: .heavy, color: WhoopTheme.textPrimary)
+                        } else {
+                            Text("—")
+                                .font(.system(size: 40, weight: .light))
+                                .foregroundColor(WhoopTheme.textMuted)
+                        }
                         Text("BPM")
                             .whoopHeader(color: WhoopTheme.textSecondary, size: 11)
                         Spacer()
@@ -259,8 +261,14 @@ struct LiveWorkoutView: View {
         VStack(spacing: 4) {
             Text(title)
                 .whoopHeader(size: 8.5)
-            Text(value)
-                .whoopMetric(size: 23, weight: .heavy, color: color)
+            if value == "--" {
+                Text("—")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundColor(WhoopTheme.textMuted)
+            } else {
+                Text(value)
+                    .whoopMetric(size: 23, weight: .heavy, color: color)
+            }
         }
         .frame(maxWidth: .infinity)
         .whoopCard(cornerRadius: 14, padding: 12)

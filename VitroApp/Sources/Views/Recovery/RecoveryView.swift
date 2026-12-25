@@ -56,6 +56,16 @@ struct RecoveryView: View {
             .refreshable {
                 ble.syncAll()
             }
+
+            // Status-bar fade scrim so scrolled cards never collide with clock / Dynamic Island
+            LinearGradient(
+                colors: [WhoopTheme.bgPrimary, WhoopTheme.bgPrimary.opacity(0.82), Color.clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 56)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
         }
     }
 

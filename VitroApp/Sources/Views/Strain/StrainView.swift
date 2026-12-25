@@ -97,6 +97,16 @@ struct StrainView: View {
             .refreshable {
                 ble.syncAll()
             }
+
+            // Status-bar fade scrim so scrolled cards never collide with clock / Dynamic Island
+            LinearGradient(
+                colors: [WhoopTheme.bgPrimary, WhoopTheme.bgPrimary.opacity(0.82), Color.clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: 56)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
         }
         .fullScreenCover(isPresented: $showLiveWorkout) {
             LiveWorkoutView(store: store, ble: ble)
@@ -133,11 +143,12 @@ struct StrainView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("STRAIN COACH • LIVE TELEMETRY")
+                    Text("STRAIN COACH")
                         .font(.system(size: 11.5, weight: .heavy))
                         .tracking(1.2)
                         .foregroundColor(WhoopTheme.textPrimary)
-                    Text("Real-time BLE heart rate zones & live Strain target tracking")
+                        .lineLimit(1)
+                    Text("Live BLE heart rate & target zones")
                         .font(.system(size: 11))
                         .foregroundColor(WhoopTheme.textSecondary)
                         .lineLimit(1)
@@ -178,11 +189,13 @@ struct StrainView: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("STRAIN BALANCE")
-                    .whoopHeader()
+                Text("STRAIN BALANCE • \(statusText)")
+                    .whoopHeader(size: 9.5)
+                    .lineLimit(1)
                 Spacer()
-                Text("\(statusText) • TARGET \(String(format: "%.1f–%.1f", day.optimalStrainLow, day.optimalStrainHigh))")
+                Text(String(format: "TARGET %.1f–%.1f", day.optimalStrainLow, day.optimalStrainHigh))
                     .whoopHeader(color: WhoopTheme.strainBlue, size: 9.5)
+                    .lineLimit(1)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -262,7 +275,7 @@ struct StrainView: View {
                     .lineStyle(StrokeStyle(lineWidth: 2.0))
                 }
                 .chartXAxis {
-                    AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisMarks(values: .automatic(desiredCount: 3)) { _ in
                         AxisValueLabel(format: .dateTime.hour().minute())
                             .font(.system(size: 9, weight: .semibold).width(.condensed))
                             .foregroundStyle(WhoopTheme.textMuted)
@@ -277,6 +290,7 @@ struct StrainView: View {
                             .foregroundStyle(WhoopTheme.textMuted)
                     }
                 }
+                .padding(.trailing, 10)
                 .frame(height: 124)
             } else {
                 Text("Pull down to sync 5-minute cardiovascular intervals from VITRO.")
