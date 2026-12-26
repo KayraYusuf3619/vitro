@@ -118,8 +118,8 @@ final class WhoopMetricsEngineTests: XCTestCase {
         XCTAssertEqual(metrics.count, 6)
         XCTAssertEqual(metrics[0].baselineText, "Calibrating")
         XCTAssertEqual(metrics[1].baselineText, "Calibrating")
-        XCTAssertEqual(metrics[2].title, "SpO₂")
-        XCTAssertEqual(metrics[5].title, "CALORIES")
+        XCTAssertEqual(metrics[2].title, "Blood Oxygen (SpO₂)")
+        XCTAssertEqual(metrics[5].title, "Calories")
         XCTAssertTrue(metrics.allSatisfy { $0.status == .withinRange })
     }
 

@@ -62,7 +62,9 @@ enum WhoopTheme {
     private static let intFormatter: NumberFormatter = {
         let nf = NumberFormatter()
         nf.numberStyle = .decimal
-        nf.locale = Locale(identifier: "en_US_POSIX")
+        nf.usesGroupingSeparator = true
+        nf.groupingSeparator = ","
+        nf.locale = Locale(identifier: "en_US")
         return nf
     }()
 
