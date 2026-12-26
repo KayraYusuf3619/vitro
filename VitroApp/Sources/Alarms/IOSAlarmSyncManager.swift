@@ -207,7 +207,7 @@ final class IOSAlarmSyncManager: ObservableObject {
 
     /// Parses `vitro://sync-alarms?items=07:30|1|31|Morning,09:00|0|96|Weekend`
     /// or `vitro://sync-alarms?json=[{"hour":7,"minute":30,"enabled":true,"label":"Wake","mask":31}]`.
-    static func parseClockSyncURL(_ url: URL) -> [VitroAlarm] {
+    nonisolated static func parseClockSyncURL(_ url: URL) -> [VitroAlarm] {
         guard url.scheme?.lowercased() == "vitro",
               url.host?.lowercased() == "sync-alarms",
               let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
