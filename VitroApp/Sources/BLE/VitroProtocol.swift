@@ -109,6 +109,10 @@ enum VitroProtocol {
         pad([0x93, 0x01, start ? 0x01 : 0x02, 0x01, 0x00])
     }
 
+    static func makeBodyCompositionCommand(start: Bool) -> Data {
+        pad([0x93, 0x04, start ? 0x01 : 0x02])
+    }
+
     static func makeReadAlarmsCommand() -> Data {
         pad([0xB9, 0x03])
     }
@@ -288,6 +292,16 @@ enum VitroProtocol {
         let packageNumber: Int
         let ecgType: Int?
         let alarmClockType: Int?
+        let bodyCompositionType: Int?
+    }
+
+    struct BIAChunkResponse: Equatable {
+        let isProgress: Bool
+        let progress: Int
+        let leadOff: Bool
+        let chunkIndex: Int?
+        let chunkTotal: Int?
+        let payload: [UInt8]
     }
 
     struct ECGStatusResponse: Equatable {
@@ -319,6 +333,7 @@ enum VitroProtocol {
         case liveTemp(LiveTempResponse)
         case ecgStatus(ECGStatusResponse)
         case ecgWaveform(Data)
+        case bodyComposition(BIAChunkResponse)
         case switches(SwitchesPackage)
         case alarms([VitroAlarm])
         case alarmDeleted(bandId: Int)
@@ -354,11 +369,36 @@ enum VitroProtocol {
         case 0xA7 where b.count >= 20:
             let pkg = Int(b[19])
             if pkg == 1 {
-                return .capabilities(CapabilitiesPackage(packageNumber: 1, ecgType: nil, alarmClockType: Int(b[17])))
+                return .capabilities(CapabilitiesPackage(packageNumber: 1, ecgType: nil, alarmClockType: Int(b[17]), bodyCompositionType: nil))
             } else if pkg == 2 {
-                return .capabilities(CapabilitiesPackage(packageNumber: 2, ecgType: Int(b[15]), alarmClockType: nil))
+                return .capabilities(CapabilitiesPackage(packageNumber: 2, ecgType: Int(b[15]), alarmClockType: nil, bodyCompositionType: nil))
+            } else if pkg == 4 {
+                return .capabilities(CapabilitiesPackage(packageNumber: 4, ecgType: nil, alarmClockType: nil, bodyCompositionType: Int(b[2])))
             }
-            return .capabilities(CapabilitiesPackage(packageNumber: pkg, ecgType: nil, alarmClockType: nil))
+            return .capabilities(CapabilitiesPackage(packageNumber: pkg, ecgType: nil, alarmClockType: nil, bodyCompositionType: nil))
+
+        case 0x93 where b.count >= 6 && b[1] == 0x04:
+            let dataType = b[3]
+            if dataType == 0x00 {
+                return .bodyComposition(BIAChunkResponse(
+                    isProgress: true,
+                    progress: Int(b[4]),
+                    leadOff: b[5] != 0,
+                    chunkIndex: nil,
+                    chunkTotal: nil,
+                    payload: []
+                ))
+            } else if dataType == 0x01 {
+                return .bodyComposition(BIAChunkResponse(
+                    isProgress: false,
+                    progress: 100,
+                    leadOff: false,
+                    chunkIndex: Int(b[4]),
+                    chunkTotal: Int(b[5]),
+                    payload: Array(b[6..<min(20, b.count)])
+                ))
+            }
+            return .unknown(opcode: 0x93)
 
         case 0x93 where b.count >= 20 && b[1] == 0x01:
             let dataType = Int(b[3])
@@ -894,6 +934,45 @@ enum VitroProtocol {
             result.append(mV)
         }
         return result
+    }
+
+    // MARK: - Body Composition Result Decoder (0x93 0x04)
+
+    static func parseBodyCompositionBuffer(_ buf: [UInt8]) -> BodyCompositionRecord? {
+        guard buf.count >= 30 else { return nil }
+        func val(_ offset: Int) -> Double {
+            (Double(readUInt16LE(buf, at: offset)) / 10.0 * 10.0).rounded() / 10.0
+        }
+        var ts = Date()
+        if buf.count >= 38 && buf[30] == 0xA1 && buf[31] == 0x07 {
+            var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+            comps.year = 2000 + Int(buf[32])
+            comps.month = max(1, min(12, Int(buf[33])))
+            comps.day = max(1, min(31, Int(buf[34])))
+            comps.hour = max(0, min(23, Int(buf[35])))
+            comps.minute = max(0, min(59, Int(buf[36])))
+            comps.second = max(0, min(59, Int(buf[37])))
+            if let parsedDate = Calendar.current.date(from: comps) {
+                ts = parsedDate
+            }
+        }
+        return BodyCompositionRecord(
+            timestamp: ts,
+            bmi: val(2),
+            bodyFatPercent: val(4),
+            fatMassKg: val(6),
+            leanBodyMassKg: val(8),
+            muscleRatePercent: val(10),
+            muscleMassKg: val(12),
+            subcutaneousFatPercent: val(14),
+            bodyWaterPercent: val(16),
+            waterMassKg: val(18),
+            skeletalMuscleRatePercent: val(20),
+            boneMassKg: val(22),
+            proteinRatePercent: val(24),
+            proteinMassKg: val(26),
+            basalMetabolicRateKcal: val(28)
+        )
     }
 
     // MARK: - Multi-Record Alarm TLV Parser (0xB9)

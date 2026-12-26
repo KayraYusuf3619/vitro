@@ -58,6 +58,17 @@ enum WhoopTheme {
     static func hapticLight() {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
+
+    private static let intFormatter: NumberFormatter = {
+        let nf = NumberFormatter()
+        nf.numberStyle = .decimal
+        nf.locale = Locale(identifier: "en_US_POSIX")
+        return nf
+    }()
+
+    static func formatInt(_ value: Int) -> String {
+        intFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
 }
 
 extension Color {
@@ -90,14 +101,26 @@ struct WhoopHeaderModifier: ViewModifier {
 
 struct WhoopMetricModifier: ViewModifier {
     var size: CGFloat = 28
-    var weight: Font.Weight = .bold
+    var weight: Font.Weight = .semibold
     var color: Color = WhoopTheme.textPrimary
 
     func body(content: Content) -> some View {
         content
             .font(.system(size: size, weight: weight).width(.condensed))
             .monospacedDigit()
-            .tracking(-0.3)
+            .tracking(-0.2)
+            .foregroundColor(color)
+    }
+}
+
+struct WhoopRowTitleModifier: ViewModifier {
+    var size: CGFloat = 13.5
+    var color: Color = WhoopTheme.textPrimary
+
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: size, weight: .medium))
+            .tracking(0)
             .foregroundColor(color)
     }
 }
@@ -145,8 +168,12 @@ extension View {
         modifier(WhoopHeaderModifier(color: color, size: size, preserveCase: preserveCase))
     }
 
-    func whoopMetric(size: CGFloat = 28, weight: Font.Weight = .bold, color: Color = WhoopTheme.textPrimary) -> some View {
+    func whoopMetric(size: CGFloat = 28, weight: Font.Weight = .semibold, color: Color = WhoopTheme.textPrimary) -> some View {
         modifier(WhoopMetricModifier(size: size, weight: weight, color: color))
+    }
+
+    func whoopRowTitle(size: CGFloat = 13.5, color: Color = WhoopTheme.textPrimary) -> some View {
+        modifier(WhoopRowTitleModifier(size: size, color: color))
     }
 
     func whoopCard(cornerRadius: CGFloat = 16, padding: CGFloat = 16, accent: Color? = nil) -> some View {
@@ -219,7 +246,7 @@ struct WhoopScoreBadge: View {
                     .font(.system(size: 9.5, weight: .bold))
             }
             Text(text)
-                .font(.system(size: 14, weight: .heavy).width(.condensed))
+                .font(.system(size: 14, weight: .semibold).width(.condensed))
                 .monospacedDigit()
         }
         .foregroundColor(WhoopTheme.bgPrimary)
@@ -227,5 +254,56 @@ struct WhoopScoreBadge: View {
         .padding(.vertical, 4)
         .background(color)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+}
+
+/// Unified LIVE / STOP sensor pill reused identically across Blood Oxygen (SpO₂) and Stress Monitor.
+struct WhoopLiveBadge: View {
+    let isActive: Bool
+    var activeColor: Color = WhoopTheme.recoveryGreen
+    var readoutText: String? = nil
+    var readoutUnit: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            WhoopTheme.hapticLight()
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                if let readout = readoutText {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(readout)
+                            .font(.system(size: 16, weight: .semibold).width(.condensed))
+                            .monospacedDigit()
+                            .foregroundColor(WhoopTheme.textPrimary)
+                        if let unit = readoutUnit {
+                            Text(unit)
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundColor(WhoopTheme.textSecondary)
+                        }
+                    }
+                }
+
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(isActive ? activeColor : WhoopTheme.textMuted)
+                        .frame(width: 5.5, height: 5.5)
+                    Text(isActive ? "STOP" : "LIVE")
+                        .font(.system(size: 9, weight: .bold))
+                        .tracking(1.1)
+                        .foregroundColor(isActive ? activeColor : WhoopTheme.textSecondary)
+                }
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(WhoopTheme.bgElevated)
+            .overlay(
+                Capsule()
+                    .stroke(isActive ? activeColor.opacity(0.45) : Color.white.opacity(0.08), lineWidth: 0.8)
+            )
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

@@ -8,6 +8,7 @@ struct CoachView: View {
     @Binding var pendingPrompt: String?
     let onOpenDevice: () -> Void
     let onOpenECG: () -> Void
+    let onOpenBodyComposition: () -> Void
 
     @State private var draftMessage: String = ""
     @State private var onboardingKey: String = ""
@@ -18,10 +19,10 @@ struct CoachView: View {
     @FocusState private var inputFocused: Bool
 
     private let quickPrompts: [String] = [
-        "Bugünkü verilere göre antrenman öner",
-        "Son EKG ve HRV sonucumu yorumla",
-        "Bu gece kaçta yatmalıyım?",
-        "Toparlanmamı nasıl artırırım?"
+        "Recommend a workout based on today's metrics",
+        "Interpret my latest ECG and HRV results",
+        "What time should I go to sleep tonight?",
+        "Analyze my body composition & recovery trend"
     ]
 
     var body: some View {
@@ -43,7 +44,6 @@ struct CoachView: View {
                     .padding(.bottom, 8)
 
                 contextStrip
-                    .padding(.horizontal, 16)
                     .padding(.bottom, 8)
 
                 if !coach.hasAPIKey {
@@ -164,7 +164,14 @@ struct CoachView: View {
                     contextChip(label: "ECG", value: ecgText, color: WhoopTheme.stressCyan)
                 }
                 .buttonStyle(.plain)
+                if let bia = store.bodyCompositions.first {
+                    Button(action: onOpenBodyComposition) {
+                        contextChip(label: "BODY FAT", value: String(format: "%.1f%%", bia.bodyFatPercent), color: WhoopTheme.recoveryYellow)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
+            .padding(.horizontal, 16)
         }
     }
 
@@ -175,7 +182,7 @@ struct CoachView: View {
                 .tracking(1.0)
                 .foregroundColor(WhoopTheme.textMuted)
             Text(value)
-                .font(.system(size: 11.5, weight: .heavy).width(.condensed))
+                .font(.system(size: 11.5, weight: .semibold).width(.condensed))
                 .monospacedDigit()
                 .foregroundColor(color)
         }
@@ -205,7 +212,7 @@ struct CoachView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("PERSONAL AI COACH")
                         .whoopHeader(color: WhoopTheme.textPrimary, size: 12)
-                    Text("Kendi API anahtarını gir, verilerine özel koçluk al.")
+                    Text("Enter your own API key for personalized coaching powered by your biometrics.")
                         .font(.system(size: 12))
                         .foregroundColor(WhoopTheme.textSecondary)
                 }
@@ -269,7 +276,7 @@ struct CoachView: View {
                 WhoopTheme.hapticLight()
                 let clean = onboardingKey.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !clean.isEmpty else {
-                    onboardingFeedback = "Lütfen bir API anahtarı yapıştırın."
+                    onboardingFeedback = "Please paste an API key first."
                     return
                 }
                 onboardingTesting = true
@@ -315,7 +322,7 @@ struct CoachView: View {
                 Image(systemName: "lock.shield.fill")
                     .font(.system(size: 12))
                     .foregroundColor(WhoopTheme.recoveryGreen)
-                Text("Anahtarınız yalnızca iOS Keychain içinde şifreli saklanır. Bileklik MAC adresi veya seri numarası asla gönderilmez.")
+                Text("Your key is encrypted inside iOS Keychain. Band MAC address and serial numbers are never sent.")
                     .font(.system(size: 10.5))
                     .foregroundColor(WhoopTheme.textMuted)
             }
@@ -377,10 +384,10 @@ struct CoachView: View {
 
     private var welcomePromptsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("BUGÜN NEYİ ANALİZ EDELİM?")
+            Text("WHAT WOULD YOU LIKE TO ANALYZE?")
                 .whoopHeader(color: WhoopTheme.textSecondary, size: 10)
 
-            Text("Vitro Coach bugünkü Recovery, HRV, Uyku, Stress ve son EKG ölçümlerini kullanarak sana özel öneriler üretir.")
+            Text("Vitro Coach uses your Recovery, HRV, Sleep, Stress, ECG, and Body Composition metrics to deliver actionable guidance.")
                 .font(.system(size: 12.5))
                 .foregroundColor(WhoopTheme.textSecondary)
 
@@ -472,7 +479,7 @@ struct CoachView: View {
 
     private var composerBar: some View {
         HStack(spacing: 8) {
-            TextField("Verilerin hakkında bir şey sor...", text: $draftMessage, axis: .vertical)
+            TextField("Ask anything about your metrics...", text: $draftMessage, axis: .vertical)
                 .lineLimit(1...3)
                 .focused($inputFocused)
                 .font(.system(size: 13.5))

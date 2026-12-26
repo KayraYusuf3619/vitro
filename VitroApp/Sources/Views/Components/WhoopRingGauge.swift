@@ -125,17 +125,17 @@ struct WhoopRingGauge: View {
                 }
             }
 
-            // Center condensed athletic readout
+            // Center tabular athletic readout
             VStack(spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 1.5) {
                     Text(valueText)
-                        .font(.system(size: size * 0.31, weight: .heavy).width(.condensed))
+                        .font(.system(size: size * 0.31, weight: .semibold).width(.condensed))
                         .monospacedDigit()
-                        .tracking(-0.5)
+                        .tracking(-0.2)
                         .foregroundColor(WhoopTheme.textPrimary)
                     if let unit = unitText {
                         Text(unit)
-                            .font(.system(size: size * 0.145, weight: .bold).width(.condensed))
+                            .font(.system(size: size * 0.14, weight: .medium).width(.condensed))
                             .foregroundColor(WhoopTheme.textSecondary)
                     }
                 }

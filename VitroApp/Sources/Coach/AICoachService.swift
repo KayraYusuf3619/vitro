@@ -30,14 +30,14 @@ final class AICoachService: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .missingAPIKey:
-                return "Lütfen önce bir API anahtarı girin."
+                return "Please enter an API key first."
             case .invalidURL:
-                return "Geçersiz API endpoint adresi."
+                return "Invalid API endpoint URL."
             case .badHTTPStatus(let code, let body):
                 let short = body.prefix(180)
-                return "API hatası (\(code)): \(short)"
+                return "API error (\(code)): \(short)"
             case .emptyResponse:
-                return "Model boş yanıt döndürdü."
+                return "The model returned an empty response."
             }
         }
     }
@@ -50,7 +50,13 @@ final class AICoachService: ObservableObject {
             self.provider = p
         }
         if let m = defaults.string(forKey: modelKey), !m.isEmpty {
-            self.modelName = m
+            // Auto-migrate deprecated Gemini models to gemini-3.5-flash-lite
+            if self.provider == .gemini && (m == "gemini-2.5-flash" || m == "gemini-2.0-flash" || m == "gemini-1.5-flash") {
+                self.modelName = AIProvider.gemini.defaultModel
+                defaults.set(self.modelName, forKey: modelKey)
+            } else {
+                self.modelName = m
+            }
         } else {
             self.modelName = provider.defaultModel
         }
@@ -173,6 +179,12 @@ final class AICoachService: ObservableObject {
             }
         }
 
+        if let bia = store.bodyCompositions.first {
+            let df = ISO8601DateFormatter()
+            lines.append("\nLATEST BODY COMPOSITION (Single-channel wrist BIA trend):")
+            lines.append("- \(df.string(from: bia.timestamp)): Body Fat \(String(format: "%.1f", bia.bodyFatPercent))% (\(String(format: "%.1f", bia.fatMassKg)) kg), Muscle Mass \(String(format: "%.1f", bia.muscleMassKg)) kg, Lean Mass \(String(format: "%.1f", bia.leanBodyMassKg)) kg, Body Water \(String(format: "%.1f", bia.bodyWaterPercent))%, Bone Mass \(String(format: "%.1f", bia.boneMassKg)) kg, BMI \(String(format: "%.1f", bia.bmi)), BMR \(Int(bia.basalMetabolicRateKcal.rounded())) kcal")
+        }
+
         return lines.joined(separator: "\n")
     }
 
@@ -180,9 +192,9 @@ final class AICoachService: ObservableObject {
         let context = Self.buildPhysiologyContext(store: store)
         return """
         You are VITRO COACH, an elite sports physiologist and recovery coach inspired by WHOOP Coach.
-        Respond concisely, clearly, and actionably in the same language as the user (default Turkish when the user writes Turkish).
-        Always reference the athlete's real metrics below when giving training, recovery, sleep, stress, or alarm advice.
-        When discussing ECG recordings, always include a brief non-medical wellness reminder that ECG readings do not replace professional medical diagnosis.
+        Respond concisely, clearly, and actionably in English (unless the user explicitly writes in another language).
+        Always reference the athlete's real metrics below when giving training, recovery, sleep, stress, body composition, or alarm advice.
+        When discussing ECG or body composition scans, include a brief wellness reminder that wrist sensors do not replace professional medical diagnostics.
 
         CURRENT ATHLETE DATA:
         \(context)

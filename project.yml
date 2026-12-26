@@ -46,9 +46,9 @@ targets:
           - UIInterfaceOrientationPortrait
         UIBackgroundModes:
           - bluetooth-central
-        NSBluetoothAlwaysUsageDescription: "VITRO bilekliğinizle doğrudan Bluetooth bağlantısı kurup sağlık verilerinizi yalnızca telefonunuzda görüntülemek için gereklidir."
-        NSBluetoothPeripheralUsageDescription: "VITRO bilekliğinizden adım, nabız, SpO2 ve uyku verilerini almak için gereklidir."
-        NSAlarmKitUsageDescription: "Vitro bileklik alarmlarınızı iPhone kilit ekranı ve Dinamik Ada ile senkronize ederek çalabilmek için gereklidir."
+        NSBluetoothAlwaysUsageDescription: "Required to connect directly to your VITRO band over Bluetooth and display your health metrics locally on your iPhone."
+        NSBluetoothPeripheralUsageDescription: "Required to receive step, heart rate, SpO2, sleep, ECG, and body composition data from your VITRO band."
+        NSAlarmKitUsageDescription: "Required to schedule native Lock Screen and Dynamic Island wake alarms synced with your VITRO band."
         CFBundleURLTypes:
           - CFBundleURLName: com.vitroapp.vitro
             CFBundleURLSchemes:

@@ -53,8 +53,8 @@ struct StrainView: View {
                     hrZonesCard
 
                     HStack(spacing: 10) {
-                        tile("STEPS", "\(day.steps)", "figure.walk", WhoopTheme.strainBlue)
-                        tile("CALORIES", "\(day.calories) kcal", "flame.fill", WhoopTheme.recoveryYellow)
+                        tile("STEPS", WhoopTheme.formatInt(day.steps), "figure.walk", WhoopTheme.strainBlue)
+                        tile("CALORIES", "\(WhoopTheme.formatInt(day.calories)) kcal", "flame.fill", WhoopTheme.recoveryYellow)
                         tile("DISTANCE", String(format: "%.2f km", Double(day.distanceMeters) / 1000.0), "location.fill", WhoopTheme.stressCyan)
                     }
 
@@ -70,17 +70,15 @@ struct StrainView: View {
                                         icon: w.activityType.sfSymbol
                                     )
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(w.title.uppercased())
-                                            .font(.system(size: 12.5, weight: .heavy))
-                                            .tracking(0.8)
-                                            .foregroundColor(WhoopTheme.textPrimary)
+                                        Text(w.title)
+                                            .whoopRowTitle()
                                         Text("\(w.durationMinutes) min • Avg \(w.avgHR) bpm • Max \(w.maxHR) bpm")
                                             .font(.system(size: 11).width(.condensed))
                                             .foregroundColor(WhoopTheme.textSecondary)
                                     }
                                     Spacer()
-                                    Text("\(w.calories) kcal")
-                                        .font(.system(size: 13, weight: .heavy).width(.condensed))
+                                    Text("\(WhoopTheme.formatInt(w.calories)) kcal")
+                                        .font(.system(size: 13, weight: .semibold).width(.condensed))
                                         .monospacedDigit()
                                         .foregroundColor(WhoopTheme.textSecondary)
                                 }
@@ -337,7 +335,7 @@ struct StrainView: View {
                             .foregroundColor(WhoopTheme.textSecondary)
                             .frame(width: 32, alignment: .trailing)
                         Text("\(z.minutes)m")
-                            .font(.system(size: 13.5, weight: .heavy).width(.condensed))
+                            .font(.system(size: 13.5, weight: .semibold).width(.condensed))
                             .monospacedDigit()
                             .foregroundColor(WhoopTheme.textPrimary)
                             .frame(width: 36, alignment: .trailing)
@@ -365,7 +363,7 @@ struct StrainView: View {
                 .foregroundColor(accent)
                 .font(.system(size: 12, weight: .bold))
             Text(value)
-                .whoopMetric(size: 18, weight: .heavy)
+                .whoopMetric(size: 18, weight: .semibold)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Text(title)

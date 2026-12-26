@@ -284,7 +284,7 @@ struct AlarmManagerView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(alarm.timeString)
-                        .font(.system(size: 32, weight: .heavy).width(.condensed))
+                        .font(.system(size: 32, weight: .semibold).width(.condensed))
                         .monospacedDigit()
                         .foregroundColor(alarm.isEnabled ? WhoopTheme.textPrimary : WhoopTheme.textMuted)
 
@@ -346,10 +346,10 @@ struct AlarmManagerView: View {
             .clipShape(Capsule())
     }
 
-    // MARK: - Native iOS Clock ("Saat") Shortcuts Sync Drawer
+    // MARK: - Native iOS Clock Shortcuts Sync Drawer
 
     private var iosClockShortcutsCard: some View {
-        let template = "vitro://sync-alarms?items=07:30|1|31|Sabah,09:00|0|96|Haftasonu"
+        let template = "vitro://sync-alarms?items=07:30|1|31|Morning,09:00|0|96|Weekend"
         return VStack(alignment: .leading, spacing: 10) {
             Button {
                 WhoopTheme.hapticLight()
@@ -357,25 +357,25 @@ struct AlarmManagerView: View {
             } label: {
                 HStack {
                     Image(systemName: "link.circle.fill")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(WhoopTheme.recoveryGreen)
-                    Text("iOS SAAT UYGULAMASI SENKRONİZASYONU")
+                    Text("iOS CLOCK APP SYNC")
                         .whoopHeader(color: WhoopTheme.textPrimary, size: 10, preserveCase: true)
                     Spacer()
                     Image(systemName: showShortcutGuide ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(WhoopTheme.textSecondary)
                 }
             }
             .buttonStyle(.plain)
 
-            Text("Vitro'da kurduğunuz alarmlar iOS 26+ AlarmKit ile Kilit Ekranı ve Dinamik Ada'da sessiz/odak modunu aşarak çalar. Apple Saat uygulamasındaki mevcut alarmları bilekliğe aktarmak için Kestirmeler köprüsünü kullanabilirsiniz.")
+            Text("Alarms created in Vitro ring natively on your Lock Screen and Dynamic Island via iOS 26+ AlarmKit, bypassing Silent and Focus modes. Use the Shortcuts bridge to import existing Apple Clock alarms to your band.")
                 .font(.system(size: 11.5))
                 .foregroundColor(WhoopTheme.textSecondary)
 
             if showShortcutGuide {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("1. Kestirmeler'i açın ve yeni kestirme oluşturun: \"Vitro Saat Sync\".\n2. \"Saat → Alarmları Bul\" ve \"Vitro → Sync Alarm to Vitro Band\" aksiyonlarını ekleyin.\n3. Veya doğrudan şu URL şemasıyla toplu aktarım yapın:")
+                    Text("1. Open Shortcuts and create a shortcut named \"Vitro Clock Sync\".\n2. Add \"Clock → Find Alarms\" followed by \"Vitro → Sync Alarm to Vitro Band\".\n3. Or import alarms in bulk using this URL scheme:")
                         .font(.system(size: 11))
                         .foregroundColor(WhoopTheme.textSecondary)
 
@@ -392,8 +392,8 @@ struct AlarmManagerView: View {
                             UIPasteboard.general.string = template
                             WhoopTheme.hapticLight()
                         } label: {
-                            Text("URL KOPYALA")
-                                .font(.system(size: 10, weight: .heavy))
+                            Text("COPY URL")
+                                .font(.system(size: 10, weight: .bold))
                                 .tracking(1.1)
                                 .foregroundColor(WhoopTheme.textPrimary)
                                 .frame(maxWidth: .infinity)
@@ -407,8 +407,8 @@ struct AlarmManagerView: View {
                             WhoopTheme.hapticLight()
                             alarmSync.openShortcutsApp()
                         } label: {
-                            Text("KESTİRMELERİ AÇ")
-                                .font(.system(size: 10, weight: .heavy))
+                            Text("OPEN SHORTCUTS")
+                                .font(.system(size: 10, weight: .bold))
                                 .tracking(1.1)
                                 .foregroundColor(WhoopTheme.bgPrimary)
                                 .frame(maxWidth: .infinity)

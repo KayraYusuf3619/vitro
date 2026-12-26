@@ -14,7 +14,7 @@ struct VitroAlarmMetadata: AlarmMetadata {}
 /// Schedules native iOS alarms via AlarmKit (iOS 26+, Lock Screen & Dynamic Island,
 /// bypasses Silent/Focus modes) with UNUserNotificationCenter fallback on iOS 16–25.
 /// Also parses `vitro://sync-alarms` deep links from Apple Shortcuts to import
-/// alarms from the native iOS Clock ("Saat") app.
+/// alarms from the native iOS Clock app.
 @MainActor
 final class IOSAlarmSyncManager: ObservableObject {
     @Published var authorizationStatusText: String = "NOT ENABLED"
@@ -111,7 +111,7 @@ final class IOSAlarmSyncManager: ObservableObject {
                 let schedule = Alarm.Schedule.relative(.init(time: time, repeats: repeats))
 
                 let stopButton = AlarmButton(
-                    text: "Kapat",
+                    text: "Dismiss",
                     textColor: .white,
                     systemImageName: "stop.circle.fill"
                 )
@@ -160,7 +160,7 @@ final class IOSAlarmSyncManager: ObservableObject {
     private func scheduleNotificationFallback(_ alarm: VitroAlarm) async {
         let content = UNMutableNotificationContent()
         content.title = alarm.label.isEmpty ? "Vitro Alarm" : alarm.label
-        content.body = "Uyanma saati — \(alarm.timeString)"
+        content.body = "Wake up — \(alarm.timeString)"
         content.sound = .default
         content.categoryIdentifier = "VITRO_ALARM"
 
@@ -203,7 +203,7 @@ final class IOSAlarmSyncManager: ObservableObject {
     }
     #endif
 
-    // MARK: - iOS Clock ("Saat") Shortcuts URL Bridge
+    // MARK: - iOS Clock Shortcuts URL Bridge
 
     /// Parses `vitro://sync-alarms?items=07:30|1|31|Morning,09:00|0|96|Weekend`
     /// or `vitro://sync-alarms?json=[{"hour":7,"minute":30,"enabled":true,"label":"Wake","mask":31}]`.
@@ -224,7 +224,7 @@ final class IOSAlarmSyncManager: ObservableObject {
                 guard hm.count == 2 else { continue }
                 let enabled = parts.count >= 2 ? (parts[1] == "1" || parts[1].lowercased() == "true") : true
                 let maskVal = parts.count >= 3 ? UInt8(clamping: Int(parts[2]) ?? 0) : 0
-                let label = (parts.count >= 4 && !parts[3].isEmpty) ? parts[3] : "iOS Saat Alarmı"
+                let label = (parts.count >= 4 && !parts[3].isEmpty) ? parts[3] : "iOS Clock Alarm"
                 parsed.append(VitroAlarm(
                     bandAlarmId: 0,
                     hour: max(0, min(23, hm[0])),
@@ -246,7 +246,7 @@ final class IOSAlarmSyncManager: ObservableObject {
                 guard let hour = obj["hour"] as? Int, let minute = obj["minute"] as? Int else { return nil }
                 let enabled = (obj["enabled"] as? Bool) ?? true
                 let mask = UInt8(clamping: (obj["mask"] as? Int) ?? 0)
-                let label = (obj["label"] as? String) ?? "iOS Saat Alarmı"
+                let label = (obj["label"] as? String) ?? "iOS Clock Alarm"
                 return VitroAlarm(
                     bandAlarmId: 0,
                     hour: max(0, min(23, hour)),
@@ -270,7 +270,7 @@ final class IOSAlarmSyncManager: ObservableObject {
     }
 
     func runClockSyncShortcut() {
-        if let url = URL(string: "shortcuts://run-shortcut?name=Vitro%20Saat%20Sync") {
+        if let url = URL(string: "shortcuts://run-shortcut?name=Vitro%20Clock%20Sync") {
             UIApplication.shared.open(url)
         }
     }

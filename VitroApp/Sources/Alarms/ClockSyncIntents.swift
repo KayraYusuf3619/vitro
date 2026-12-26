@@ -1,7 +1,7 @@
 import Foundation
 import AppIntents
 
-/// Queues alarms sent from Apple Shortcuts / Siri / iOS Clock ("Saat") automations
+/// Queues alarms sent from Apple Shortcuts / Siri / iOS Clock automations
 /// so Vitro imports them and pushes them over BLE to the wrist band on next foreground activation.
 enum PendingClockAlarmQueue {
     private static let key = "vitro.pendingClockAlarms"
@@ -40,7 +40,7 @@ struct SyncClockAlarmIntent: AppIntent {
     @Parameter(title: "Minute (0-59)")
     var minute: Int
 
-    @Parameter(title: "Label", default: "iOS Saat Alarmı")
+    @Parameter(title: "Label", default: "iOS Clock Alarm")
     var label: String
 
     @Parameter(title: "Enabled", default: true)
@@ -57,7 +57,7 @@ struct SyncClockAlarmIntent: AppIntent {
             minute: max(0, min(59, minute)),
             isEnabled: enabled,
             repeatWeekdays: days,
-            label: label.isEmpty ? "iOS Saat Alarmı" : label,
+            label: label.isEmpty ? "iOS Clock Alarm" : label,
             syncToBand: true,
             syncToIOS: true
         )

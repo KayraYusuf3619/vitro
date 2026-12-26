@@ -249,7 +249,7 @@ enum WhoopMetricsEngine {
             let status: MetricRangeStatus = stress >= 70 ? .elevated : .withinRange
             let pos = clamp(0.22 + (Double(stress) / 100.0) * 0.68, min: 0.12, max: 0.90)
             sixthMetric = HealthMonitorMetric(
-                title: "STRESS",
+                title: "Stress",
                 valueText: String(format: "%.1f / 3.0", min(3.0, Double(stress) / 33.3)),
                 baselineText: stress < 35 ? "Low" : (stress < 65 ? "Moderate" : "High"),
                 status: status,
@@ -258,8 +258,8 @@ enum WhoopMetricsEngine {
             )
         } else {
             sixthMetric = HealthMonitorMetric(
-                title: "CALORIES",
-                valueText: "\(day.calories) kcal",
+                title: "Calories",
+                valueText: "\(WhoopTheme.formatInt(day.calories)) kcal",
                 baselineText: "Active burn",
                 status: .withinRange,
                 sfSymbol: "flame.fill",
@@ -295,41 +295,41 @@ enum WhoopMetricsEngine {
 
         return [
             HealthMonitorMetric(
-                title: "HRV",
+                title: "Heart Rate Variability",
                 valueText: day.hrvMs > 0 ? "\(day.hrvMs) ms" : "—",
-                baselineText: baseHRV.map { String(format: "avg %.0f", $0) } ?? "Calibrating",
+                baselineText: baseHRV.map { String(format: "Avg %.0f", $0) } ?? "Calibrating",
                 status: hrvStatus,
                 sfSymbol: "waveform.path.ecg",
                 markerPosition: hrvPos
             ),
             HealthMonitorMetric(
-                title: "RHR",
+                title: "Resting Heart Rate",
                 valueText: day.restingHR > 0 ? "\(day.restingHR) bpm" : "—",
-                baselineText: baseRHR.map { String(format: "avg %.0f", $0) } ?? "Calibrating",
+                baselineText: baseRHR.map { String(format: "Avg %.0f", $0) } ?? "Calibrating",
                 status: rhrStatus,
                 sfSymbol: "heart.fill",
                 markerPosition: rhrPos
             ),
             HealthMonitorMetric(
-                title: "SpO₂",
+                title: "Blood Oxygen (SpO₂)",
                 valueText: day.avgSpO2 > 0 ? String(format: "%.1f%%", day.avgSpO2) : "—",
-                baselineText: baseSpO2.map { String(format: "avg %.1f%%", $0) } ?? "Calibrating",
+                baselineText: baseSpO2.map { String(format: "Avg %.1f%%", $0) } ?? "Calibrating",
                 status: spo2Status,
                 sfSymbol: "drop.fill",
                 markerPosition: spo2Pos
             ),
             HealthMonitorMetric(
-                title: "SKIN TEMP",
+                title: "Skin Temperature",
                 valueText: (day.skinTempC ?? 0) > 0 ? String(format: "%.1f°C", day.skinTempC ?? 0) : "—",
-                baselineText: baseTemp.map { String(format: "avg %.1f°", $0) } ?? "Calibrating",
+                baselineText: baseTemp.map { String(format: "Avg %.1f°", $0) } ?? "Calibrating",
                 status: tempStatus,
                 sfSymbol: "thermometer.medium",
                 markerPosition: tempPos
             ),
             HealthMonitorMetric(
-                title: "STEPS",
-                valueText: "\(day.steps)",
-                baselineText: baseSteps.map { String(format: "avg %.0f", $0) } ?? "Calibrating",
+                title: "Steps",
+                valueText: WhoopTheme.formatInt(day.steps),
+                baselineText: baseSteps.map { "Avg \(WhoopTheme.formatInt(Int($0.rounded())))" } ?? "Calibrating",
                 status: stepsStatus,
                 sfSymbol: "figure.walk",
                 markerPosition: stepsPos

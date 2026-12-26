@@ -53,6 +53,7 @@ struct BandDeviceInfo: Codable, Equatable {
     var autoTempMonitoring: Bool = false
     var wearDetectionEnabled: Bool = false
     var ecgType: Int = 11
+    var bodyCompositionType: Int = 1
 
     init() {}
 
@@ -61,7 +62,7 @@ struct BandDeviceInfo: Codable, Equatable {
         case batteryPercent, batteryLevel, powerMode, isLowVoltage
         case rssi, lastSyncDate
         case autoHRMonitoring, autoHRVMonitoring, autoSpO2Monitoring, autoTempMonitoring
-        case wearDetectionEnabled, ecgType
+        case wearDetectionEnabled, ecgType, bodyCompositionType
     }
 
     init(from decoder: Decoder) throws {
@@ -82,6 +83,7 @@ struct BandDeviceInfo: Codable, Equatable {
         autoTempMonitoring = try c.decodeIfPresent(Bool.self, forKey: .autoTempMonitoring) ?? false
         wearDetectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .wearDetectionEnabled) ?? false
         ecgType = try c.decodeIfPresent(Int.self, forKey: .ecgType) ?? 11
+        bodyCompositionType = try c.decodeIfPresent(Int.self, forKey: .bodyCompositionType) ?? 1
     }
 }
 
@@ -491,11 +493,11 @@ enum AIProvider: String, Codable, CaseIterable, Identifiable {
 
     var defaultModel: String {
         switch self {
-        case .gemini: return "gemini-2.5-flash"
+        case .gemini: return "gemini-3.5-flash-lite"
         case .openai: return "gpt-4o-mini"
         case .anthropic: return "claude-3-5-haiku-latest"
         case .groq: return "llama-3.3-70b-versatile"
-        case .openrouter: return "google/gemini-2.5-flash"
+        case .openrouter: return "google/gemini-3.5-flash-lite"
         case .custom: return "gpt-4o-mini"
         }
     }
@@ -524,12 +526,47 @@ enum AIProvider: String, Codable, CaseIterable, Identifiable {
 
     var recommendedModels: [String] {
         switch self {
-        case .gemini: return ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
+        case .gemini: return ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro", "gemini-2.5-pro"]
         case .openai: return ["gpt-4o-mini", "gpt-4o", "o4-mini"]
         case .anthropic: return ["claude-3-5-haiku-latest", "claude-sonnet-4-20250514"]
         case .groq: return ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
-        case .openrouter: return ["google/gemini-2.5-flash", "openai/gpt-4o-mini", "anthropic/claude-3.5-haiku"]
+        case .openrouter: return ["google/gemini-3.5-flash-lite", "openai/gpt-4o-mini", "anthropic/claude-3.5-haiku"]
         case .custom: return ["gpt-4o-mini"]
+        }
+    }
+}
+
+// MARK: - Body Composition (BIA) Models
+
+struct BodyCompositionRecord: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var timestamp: Date = Date()
+    var bmi: Double
+    var bodyFatPercent: Double
+    var fatMassKg: Double
+    var leanBodyMassKg: Double
+    var muscleRatePercent: Double
+    var muscleMassKg: Double
+    var subcutaneousFatPercent: Double
+    var bodyWaterPercent: Double
+    var waterMassKg: Double
+    var skeletalMuscleRatePercent: Double
+    var boneMassKg: Double
+    var proteinRatePercent: Double
+    var proteinMassKg: Double
+    var basalMetabolicRateKcal: Double
+
+    func bodyFatCategory(isMale: Bool) -> String {
+        if isMale {
+            if bodyFatPercent < 14 { return "Athletic" }
+            if bodyFatPercent < 18 { return "Fitness" }
+            if bodyFatPercent < 25 { return "Average" }
+            return "Elevated"
+        } else {
+            if bodyFatPercent < 21 { return "Athletic" }
+            if bodyFatPercent < 25 { return "Fitness" }
+            if bodyFatPercent < 32 { return "Average" }
+            return "Elevated"
         }
     }
 }

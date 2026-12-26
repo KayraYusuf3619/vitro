@@ -297,7 +297,25 @@ Captured directly over WinRT BLE on a sample device (`AA:BB:CC:DD:EE:FF` anonymi
 
 ---
 
-### 3.15 Disconnect (`0xAF`) & Factory Reset (`0xF1`)
+### 3.15 Body Composition / BIA (`0x93 0x04`)
+
+**Capability Flag (`0xA7`, Package 4 `b[19] == 0x04`):**
+- `b[2]`: `bodyCompositionType` (`0x01` enabled on physical VITRO fw `00.42.07.00-5875`).
+
+**TX Start/Stop on `F0080003` (20-byte padded):**
+- Start BIA: `[0x93, 0x04, 0x01, 0x00, ...]` (send current `0xA3` height/weight/age/sex profile first).
+- Stop BIA: `[0x93, 0x04, 0x02, 0x00, ...]`
+
+**RX (`0x93 0x04` on `F0080002`):**
+- `b[3] == 0x00` (progress): `b[4]` = percent (`0–100`), `b[5]` = lead status (`0` contact OK, `1` lead off).
+- `b[3] == 0x01` (multi-packet result): `b[4]` = chunk index, `b[5]` = total chunks, `b[6..19]` = payload bytes concatenated.
+- Assembled buffer holds 14 consecutive `UInt16 LE` values starting at offset `2` (`÷ 10.0`):
+  BMI, Body Fat %, Fat Mass (kg), Lean Body Mass (kg), Muscle Rate %, Muscle Mass (kg), Subcutaneous Fat %, Body Water %, Water Mass (kg), Skeletal Muscle Rate %, Bone Mass (kg), Protein Rate %, Protein Mass (kg), Basal Metabolic Rate (kcal).
+- Optional timestamp block at offset `30`: `[0xA1, 0x07, yy-2000, MM, dd, HH, mm, ss]`.
+
+---
+
+### 3.16 Disconnect (`0xAF`) & Factory Reset (`0xF1`)
 
 - **Disconnect:** `[0xAF, 0x00]`
 - **Factory Reset (destructive!):** `[0xF1, 0x80]` (not exposed as an accidental button)

@@ -9,6 +9,7 @@ struct HomeView: View {
     let onOpenProfile: () -> Void
     let onOpenECG: () -> Void
     let onOpenAlarms: () -> Void
+    let onOpenBodyComposition: () -> Void
 
     @State private var showLiveWorkout = false
 
@@ -65,6 +66,8 @@ struct HomeView: View {
                     healthMonitorCard
 
                     ecgScreenerCard
+
+                    bodyCompositionCard
 
                     myDaySection
 
@@ -234,7 +237,7 @@ struct HomeView: View {
                 .tracking(1.2)
                 .foregroundColor(WhoopTheme.textMuted)
             Text(value)
-                .font(.system(size: 13.5, weight: .heavy).width(.condensed))
+                .font(.system(size: 13.5, weight: .semibold).width(.condensed))
                 .monospacedDigit()
                 .foregroundColor(color)
         }
@@ -261,8 +264,7 @@ struct HomeView: View {
             keyStatRow(
                 icon: "waveform.path.ecg",
                 iconColor: WhoopTheme.recoveryGreen,
-                title: "HEART RATE VARIABILITY",
-                preserveCase: false,
+                title: "Heart Rate Variability",
                 valueText: day.hrvMs > 0 ? "\(day.hrvMs)" : "—",
                 unitText: day.hrvMs > 0 ? "ms" : "",
                 delta: deltaBadge(current: Double(day.hrvMs), baseline: baseHRV, higherIsBetter: true),
@@ -275,8 +277,7 @@ struct HomeView: View {
             keyStatRow(
                 icon: "heart.fill",
                 iconColor: WhoopTheme.recoveryRed,
-                title: "RESTING HEART RATE",
-                preserveCase: false,
+                title: "Resting Heart Rate",
                 valueText: day.restingHR > 0 ? "\(day.restingHR)" : "—",
                 unitText: day.restingHR > 0 ? "bpm" : "",
                 delta: deltaBadge(current: Double(day.restingHR), baseline: baseRHR, higherIsBetter: false),
@@ -286,16 +287,16 @@ struct HomeView: View {
 
             Divider().overlay(WhoopTheme.divider)
 
-            // Blood Oxygen + Live Sensor Trigger
+            // Blood Oxygen + Unified Live Sensor Pill
             HStack(spacing: 10) {
                 Image(systemName: "drop.fill")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(WhoopTheme.strainBlue)
                     .frame(width: 20)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("BLOOD OXYGEN (SpO₂)")
-                        .whoopHeader(color: WhoopTheme.textPrimary, size: 10, preserveCase: true)
+                    Text("Blood Oxygen (SpO₂)")
+                        .whoopRowTitle()
                     Text(ble.isMeasuringSpO2 ? "Measuring wrist SpO₂..." : "Optimal 95–100%")
                         .font(.system(size: 10.5))
                         .foregroundColor(ble.isMeasuringSpO2 ? WhoopTheme.strainBlue : WhoopTheme.textMuted)
@@ -303,8 +304,10 @@ struct HomeView: View {
 
                 Spacer()
 
-                Button {
-                    WhoopTheme.hapticLight()
+                WhoopLiveBadge(
+                    isActive: ble.isMeasuringSpO2,
+                    activeColor: WhoopTheme.strainBlue
+                ) {
                     if ble.connectionState != .connected {
                         onOpenDevice()
                     } else if ble.isMeasuringSpO2 {
@@ -312,29 +315,14 @@ struct HomeView: View {
                     } else {
                         ble.startLiveSpO2()
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(ble.isMeasuringSpO2 ? WhoopTheme.strainBlue : WhoopTheme.textMuted)
-                            .frame(width: 5, height: 5)
-                        Text(ble.isMeasuringSpO2 ? "STOP" : "LIVE")
-                            .font(.system(size: 9, weight: .heavy))
-                            .tracking(1.1)
-                            .foregroundColor(ble.isMeasuringSpO2 ? WhoopTheme.strainBlue : WhoopTheme.textSecondary)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4.5)
-                    .background(WhoopTheme.bgElevated)
-                    .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
 
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
                     Text(ble.liveSpO2.map { "\($0)" } ?? (day.avgSpO2 > 0 ? String(format: "%.1f", day.avgSpO2) : "—"))
-                        .whoopMetric(size: 21)
+                        .whoopMetric(size: 21, weight: .semibold)
                     if ble.liveSpO2 != nil || day.avgSpO2 > 0 {
                         Text("%")
-                            .font(.system(size: 11, weight: .bold).width(.condensed))
+                            .font(.system(size: 11, weight: .medium).width(.condensed))
                             .foregroundColor(WhoopTheme.textSecondary)
                     }
                 }
@@ -347,15 +335,15 @@ struct HomeView: View {
             // Daily Calories & Steps Goal Progress
             HStack(spacing: 10) {
                 Image(systemName: "flame.fill")
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(WhoopTheme.recoveryYellow)
                     .frame(width: 20)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("CALORIES & STEPS")
-                        .whoopHeader(color: WhoopTheme.textPrimary, size: 10)
+                    Text("Calories & Steps")
+                        .whoopRowTitle()
                     HStack(spacing: 6) {
-                        Text("\(day.steps) / \(store.profile.stepGoal) steps")
+                        Text("\(WhoopTheme.formatInt(day.steps)) / \(WhoopTheme.formatInt(store.profile.stepGoal)) steps")
                             .font(.system(size: 10.5).width(.condensed))
                             .monospacedDigit()
                             .foregroundColor(WhoopTheme.textMuted)
@@ -371,10 +359,10 @@ struct HomeView: View {
                 Spacer()
 
                 HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text("\(day.calories)")
-                        .whoopMetric(size: 21)
+                    Text(WhoopTheme.formatInt(day.calories))
+                        .whoopMetric(size: 21, weight: .semibold)
                     Text("kcal")
-                        .font(.system(size: 11, weight: .bold).width(.condensed))
+                        .font(.system(size: 11, weight: .medium).width(.condensed))
                         .foregroundColor(WhoopTheme.textSecondary)
                 }
             }
@@ -387,7 +375,6 @@ struct HomeView: View {
         icon: String,
         iconColor: Color,
         title: String,
-        preserveCase: Bool,
         valueText: String,
         unitText: String,
         delta: (symbol: String, text: String, color: Color),
@@ -396,19 +383,19 @@ struct HomeView: View {
     ) -> some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(iconColor)
                 .frame(width: 20)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .whoopHeader(color: WhoopTheme.textPrimary, size: 10, preserveCase: preserveCase)
+                    .whoopRowTitle()
                 HStack(spacing: 3) {
                     Text(delta.symbol)
-                        .font(.system(size: 8.5, weight: .black))
+                        .font(.system(size: 8.5, weight: .bold))
                         .foregroundColor(delta.color)
                     Text(delta.text)
-                        .font(.system(size: 10.5, weight: .semibold).width(.condensed))
+                        .font(.system(size: 10.5, weight: .medium).width(.condensed))
                         .monospacedDigit()
                         .foregroundColor(WhoopTheme.textMuted)
                 }
@@ -434,10 +421,10 @@ struct HomeView: View {
 
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(valueText)
-                    .whoopMetric(size: 22)
+                    .whoopMetric(size: 22, weight: .semibold)
                 if !unitText.isEmpty {
                     Text(unitText)
-                        .font(.system(size: 11, weight: .bold).width(.condensed))
+                        .font(.system(size: 11, weight: .medium).width(.condensed))
                         .foregroundColor(WhoopTheme.textSecondary)
                 }
             }
@@ -492,7 +479,7 @@ struct HomeView: View {
                 // Signature WHOOP boxed Stress Score [ 0.6 ] LOW
                 HStack(spacing: 8) {
                     Text(info.points.isEmpty && ble.liveHeartRate == nil ? "—" : String(format: "%.1f", info.score))
-                        .font(.system(size: 23, weight: .heavy).width(.condensed))
+                        .font(.system(size: 22, weight: .semibold).width(.condensed))
                         .monospacedDigit()
                         .foregroundColor(WhoopTheme.bgPrimary)
                         .padding(.horizontal, 10)
@@ -502,7 +489,7 @@ struct HomeView: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(info.level)
-                            .font(.system(size: 13, weight: .heavy).width(.condensed))
+                            .font(.system(size: 12.5, weight: .bold).width(.condensed))
                             .tracking(0.8)
                             .foregroundColor(stressColor)
                         Text("0.0 – 3.0 SCALE")
@@ -514,9 +501,13 @@ struct HomeView: View {
 
                 Spacer()
 
-                // Inline Live Heart Rate Stream Button & Readout
-                Button {
-                    WhoopTheme.hapticLight()
+                // Inline Live Heart Rate Stream Button using unified WhoopLiveBadge
+                WhoopLiveBadge(
+                    isActive: ble.isMeasuringHR,
+                    activeColor: WhoopTheme.recoveryRed,
+                    readoutText: currentBPMText,
+                    readoutUnit: "BPM"
+                ) {
                     if ble.connectionState != .connected {
                         onOpenDevice()
                     } else if ble.isMeasuringHR {
@@ -524,39 +515,7 @@ struct HomeView: View {
                     } else {
                         ble.startLiveHR()
                     }
-                } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: ble.isMeasuringHR ? "stop.fill" : "heart.fill")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(WhoopTheme.recoveryRed)
-                        HStack(alignment: .firstTextBaseline, spacing: 2) {
-                            Text(currentBPMText)
-                                .font(.system(size: 19, weight: .heavy).width(.condensed))
-                                .monospacedDigit()
-                                .foregroundColor(WhoopTheme.textPrimary)
-                            Text("BPM")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(WhoopTheme.textSecondary)
-                        }
-                        Text(ble.isMeasuringHR ? "STOP" : "LIVE")
-                            .font(.system(size: 8.5, weight: .heavy))
-                            .tracking(1.0)
-                            .foregroundColor(ble.isMeasuringHR ? WhoopTheme.recoveryRed : WhoopTheme.recoveryGreen)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.06))
-                            .clipShape(Capsule())
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(WhoopTheme.bgElevated)
-                    .overlay(
-                        Capsule()
-                            .stroke(ble.isMeasuringHR ? WhoopTheme.recoveryRed.opacity(0.45) : Color.white.opacity(0.08), lineWidth: 0.85)
-                    )
-                    .clipShape(Capsule())
                 }
-                .buttonStyle(.plain)
             }
 
             // Live HR streaming waveform or 24-Hour Stress Timeline Chart
@@ -687,9 +646,9 @@ struct HomeView: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(m.title)
-                            .whoopHeader(color: WhoopTheme.textPrimary, size: 10, preserveCase: m.title == "SpO₂")
+                            .whoopRowTitle(size: 13)
                         Text(m.baselineText)
-                            .font(.system(size: 10).width(.condensed))
+                            .font(.system(size: 10.5).width(.condensed))
                             .foregroundColor(WhoopTheme.textMuted)
                     }
 
@@ -715,13 +674,13 @@ struct HomeView: View {
                                 .offset(x: max(0, min(w - 8.5, w * CGFloat(m.markerPosition) - 4.25)))
                         }
                     }
-                    .frame(width: 76, height: 10)
+                    .frame(width: 68, height: 10)
 
                     Text(m.valueText)
-                        .font(.system(size: 16.5, weight: .heavy).width(.condensed))
+                        .font(.system(size: 16, weight: .semibold).width(.condensed))
                         .monospacedDigit()
                         .foregroundColor(WhoopTheme.textPrimary)
-                        .frame(minWidth: 68, alignment: .trailing)
+                        .frame(minWidth: 64, alignment: .trailing)
                 }
                 .padding(.vertical, 9.5)
             }
@@ -801,6 +760,81 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - Body Composition Card
+
+    private var bodyCompositionCard: some View {
+        let latest = store.bodyCompositions.first
+        return Button {
+            WhoopTheme.hapticLight()
+            onOpenBodyComposition()
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    HStack(spacing: 6) {
+                        Image(systemName: "figure.arms.open")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(WhoopTheme.stressCyan)
+                        Text("BODY COMPOSITION")
+                            .whoopHeader()
+                    }
+                    Spacer()
+                    HStack(spacing: 4) {
+                        Text("SCAN BIA")
+                            .font(.system(size: 9, weight: .bold))
+                            .tracking(1.1)
+                            .foregroundColor(WhoopTheme.stressCyan)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(WhoopTheme.stressCyan)
+                    }
+                }
+
+                if let rec = latest {
+                    HStack(spacing: 0) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Body Fat")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(WhoopTheme.textSecondary)
+                            Text(String(format: "%.1f%%", rec.bodyFatPercent))
+                                .whoopMetric(size: 20, weight: .semibold, color: WhoopTheme.recoveryYellow)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        Rectangle().fill(WhoopTheme.divider).frame(width: 0.75, height: 30)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Muscle Mass")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(WhoopTheme.textSecondary)
+                            Text(String(format: "%.1f kg", rec.muscleMassKg))
+                                .whoopMetric(size: 20, weight: .semibold, color: WhoopTheme.recoveryGreen)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 12)
+
+                        Rectangle().fill(WhoopTheme.divider).frame(width: 0.75, height: 30)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Body Water")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(WhoopTheme.textSecondary)
+                            Text(String(format: "%.1f%%", rec.bodyWaterPercent))
+                                .whoopMetric(size: 20, weight: .semibold, color: WhoopTheme.stressCyan)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 12)
+                    }
+                } else {
+                    Text("Measure 14 body composition metrics directly from your VITRO band's BIA electrode.")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(WhoopTheme.textSecondary)
+                }
+            }
+            .whoopCard(accent: WhoopTheme.stressCyan)
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - MY DAY Chronological Timeline
 
     private var myDaySection: some View {
@@ -839,7 +873,7 @@ struct HomeView: View {
                         badgeText: "\(sleep.sleepPerformancePercent)%",
                         badgeIcon: "moon.fill",
                         badgeColor: WhoopTheme.sleepBlue,
-                        title: "SLEEP",
+                        title: "Sleep",
                         subtitle: "\(formatMinutes(sleep.totalSleepMinutes)) asleep • \(sleep.efficiencyPercent)% efficiency"
                     )
                 }
@@ -854,8 +888,8 @@ struct HomeView: View {
                     badgeText: String(format: "%.1f", day.dayStrain),
                     badgeIcon: "flame.fill",
                     badgeColor: WhoopTheme.strainBlue,
-                    title: "DAY STRAIN",
-                    subtitle: "\(day.steps) steps • \(day.calories) kcal • Target \(String(format: "%.1f–%.1f", day.optimalStrainLow, day.optimalStrainHigh))"
+                    title: "Day Strain",
+                    subtitle: "\(WhoopTheme.formatInt(day.steps)) steps • \(WhoopTheme.formatInt(day.calories)) kcal • Target \(String(format: "%.1f–%.1f", day.optimalStrainLow, day.optimalStrainHigh))"
                 )
             }
             .buttonStyle(.plain)
@@ -869,7 +903,7 @@ struct HomeView: View {
                     badgeText: next?.timeString ?? "SET",
                     badgeIcon: "alarm.fill",
                     badgeColor: WhoopTheme.sleepBlue,
-                    title: "WAKE ALARMS",
+                    title: "Wake Alarms",
                     subtitle: next.map { "\($0.label) • \($0.repeatSummary) • Band + iOS" } ?? "Set haptic wrist + iOS AlarmKit wake alarm"
                 )
             }
@@ -884,8 +918,8 @@ struct HomeView: View {
                         badgeText: String(format: "%.1f", w.strain),
                         badgeIcon: w.activityType.sfSymbol,
                         badgeColor: WhoopTheme.strainBlue,
-                        title: w.title.uppercased(),
-                        subtitle: "\(w.durationMinutes) min • Avg \(w.avgHR) bpm • \(w.calories) kcal"
+                        title: w.title,
+                        subtitle: "\(w.durationMinutes) min • Avg \(w.avgHR) bpm • \(WhoopTheme.formatInt(w.calories)) kcal"
                     )
                 }
                 .buttonStyle(.plain)
@@ -899,9 +933,7 @@ struct HomeView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 12.5, weight: .heavy))
-                    .tracking(0.9)
-                    .foregroundColor(WhoopTheme.textPrimary)
+                    .whoopRowTitle()
                 Text(subtitle)
                     .font(.system(size: 11).width(.condensed))
                     .foregroundColor(WhoopTheme.textSecondary)

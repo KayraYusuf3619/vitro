@@ -212,7 +212,7 @@ struct ECGView: View {
                 .tracking(1.1)
                 .foregroundColor(WhoopTheme.textMuted)
             Text(value)
-                .font(.system(size: 16.5, weight: .heavy).width(.condensed))
+                .font(.system(size: 16.5, weight: .semibold).width(.condensed))
                 .monospacedDigit()
                 .foregroundColor(color)
                 .lineLimit(1)
@@ -238,7 +238,7 @@ struct ECGView: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(WhoopTheme.recoveryGreen)
                     .padding(.top, 2)
-                Text("Bilekliği bileğinize sıkıca yerleştirin ve diğer elinizin parmağını yan metal elektrot üzerinde 30 saniye sabit tutun.")
+                Text("Wear the band snugly and hold a finger from your opposite hand steadily on the side metal electrode for 30 seconds.")
                     .font(.system(size: 12))
                     .foregroundColor(WhoopTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -295,7 +295,7 @@ struct ECGView: View {
 
             Button {
                 WhoopTheme.hapticLight()
-                let prompt = "Son EKG kaydımı yorumla: \(rec.classification.rawValue), Ortalama \(rec.averageBPM) BPM, HRV \(rec.hrvMs.map { "\($0) ms" } ?? "bilinmiyor"), QTc \(rec.qtcMs.map { "\($0) ms" } ?? "bilinmiyor"), Solunum \(rec.respiratoryRate.map { "\($0)/dk" } ?? "bilinmiyor"). Bugünkü toparlanma verimle birlikte değerlendir."
+                let prompt = "Analyze my latest ECG recording: \(rec.classification.rawValue), Average \(rec.averageBPM) BPM, HRV \(rec.hrvMs.map { "\($0) ms" } ?? "n/a"), QTc \(rec.qtcMs.map { "\($0) ms" } ?? "n/a"), Respiratory Rate \(rec.respiratoryRate.map { "\($0)/min" } ?? "n/a"). Evaluate alongside today's recovery metrics."
                 dismiss()
                 onAskCoach(prompt)
             } label: {
@@ -390,7 +390,7 @@ struct ECGView: View {
     }
 
     private var disclaimerFooter: some View {
-        Text("Bilgilendirme amaçlıdır; tıbbi teşhis veya tedavi yerine geçmez. Göğüs ağrısı veya ritim bozukluğu şüphesinde sağlık uzmanına başvurun.")
+        Text("For informational wellness purposes only; not intended for medical diagnosis or treatment. Consult a healthcare professional if you feel chest pain or irregular rhythm.")
             .font(.system(size: 10.5))
             .foregroundColor(WhoopTheme.textMuted)
             .multilineTextAlignment(.center)
@@ -553,7 +553,7 @@ struct ECGRecordingDetailSheet: View {
                 }
 
                 Button {
-                    let prompt = "Detaylı EKG kaydımı değerlendir: \(recording.classification.rawValue), \(recording.durationSeconds) sn, \(recording.averageBPM) BPM, HRV \(recording.hrvMs.map { "\($0) ms" } ?? "—"), QTc \(recording.qtcMs.map { "\($0) ms" } ?? "—")."
+                    let prompt = "Analyze my detailed ECG recording: \(recording.classification.rawValue), \(recording.durationSeconds)s, \(recording.averageBPM) BPM, HRV \(recording.hrvMs.map { "\($0) ms" } ?? "n/a"), QTc \(recording.qtcMs.map { "\($0) ms" } ?? "n/a")."
                     onAskCoach(prompt)
                 } label: {
                     HStack(spacing: 8) {

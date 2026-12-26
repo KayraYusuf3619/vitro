@@ -46,6 +46,13 @@ final class VitroBLEManager: NSObject, ObservableObject {
     @Published var ecgStatusMessage: String = "Ready to record"
     @Published var lastCompletedECG: ECGRecording? = nil
 
+    // Body Composition (BIA) live state
+    @Published var isMeasuringBIA: Bool = false
+    @Published var biaProgress: Int = 0
+    @Published var biaLeadOff: Bool = true
+    @Published var biaStatusMessage: String = "Ready to scan"
+    @Published var lastCompletedBIA: BodyCompositionRecord? = nil
+
     weak var store: LocalHealthStore?
 
     private var central: CBCentralManager!
@@ -68,6 +75,10 @@ final class VitroBLEManager: NSObject, ObservableObject {
     private var ecgHPPrevOutput: Double = 0
     private var ecgMAWindow: [Double] = []
     private var demoECGTask: Task<Void, Never>?
+
+    // Body Composition (BIA) capture buffer
+    private var biaResultBuffer: [UInt8] = []
+    private var demoBIATask: Task<Void, Never>?
 
     // Multi-packet reassembly buffers
     private var sleepBuffer: [UInt8] = []
@@ -443,6 +454,94 @@ final class VitroBLEManager: NSObject, ObservableObject {
         store?.addECGRecording(rec)
     }
 
+    // MARK: - Body Composition (BIA) Controls
+
+    func startBodyComposition() {
+        demoBIATask?.cancel()
+        demoBIATask = nil
+        biaResultBuffer.removeAll()
+        biaProgress = 0
+        lastCompletedBIA = nil
+
+        if connectedPeripheral != nil, writeChar != nil {
+            if isMeasuringHR { stopLiveHR() }
+            if isMeasuringSpO2 { stopLiveSpO2() }
+            if isMeasuringECG { stopECG() }
+            isMeasuringBIA = true
+            biaLeadOff = true
+            biaStatusMessage = "Touch side electrode to begin..."
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                if let profile = self.store?.profile {
+                    self.send(VitroProtocol.makeProfileCommand(profile), note: "PROFILE_SYNC 0xA3")
+                    try? await Task.sleep(nanoseconds: 180_000_000)
+                }
+                guard self.isMeasuringBIA else { return }
+                self.send(VitroProtocol.makeBodyCompositionCommand(start: true), note: "BIA_START 0x93 0x04")
+            }
+        } else if store?.isDemoMode == true {
+            startDemoBIASimulation()
+        } else {
+            biaStatusMessage = "Connect your VITRO band to scan."
+        }
+    }
+
+    func stopBodyComposition() {
+        demoBIATask?.cancel()
+        demoBIATask = nil
+        let wasMeasuring = isMeasuringBIA
+        isMeasuringBIA = false
+        if connectedPeripheral != nil, writeChar != nil, wasMeasuring {
+            send(VitroProtocol.makeBodyCompositionCommand(start: false), note: "BIA_STOP 0x93 0x04")
+        }
+        biaStatusMessage = "Scan stopped"
+    }
+
+    private func startDemoBIASimulation() {
+        isMeasuringBIA = true
+        biaLeadOff = false
+        biaStatusMessage = "Preview mode — analyzing body impedance..."
+        demoBIATask = Task { [weak self] in
+            guard let self = self else { return }
+            let steps = 40
+            for step in 1...steps {
+                if Task.isCancelled { return }
+                self.biaProgress = Int((Double(step) / Double(steps) * 100.0).rounded())
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            let profile = self.store?.profile ?? UserProfile()
+            let base = LocalHealthStore.generateDemoBodyComposition(profile: profile)
+            let jitter = Double.random(in: -0.3...0.3)
+            let w = Double(max(40, profile.weightKg))
+            let fatPct = max(6.0, ((base.bodyFatPercent + jitter) * 10.0).rounded() / 10.0)
+            let fatMass = ((w * fatPct / 100.0) * 10.0).rounded() / 10.0
+            let leanMass = ((w - fatMass) * 10.0).rounded() / 10.0
+            let rec = BodyCompositionRecord(
+                timestamp: Date(),
+                bmi: base.bmi,
+                bodyFatPercent: fatPct,
+                fatMassKg: fatMass,
+                leanBodyMassKg: leanMass,
+                muscleRatePercent: base.muscleRatePercent,
+                muscleMassKg: base.muscleMassKg,
+                subcutaneousFatPercent: ((fatPct * 0.72) * 10.0).rounded() / 10.0,
+                bodyWaterPercent: base.bodyWaterPercent,
+                waterMassKg: base.waterMassKg,
+                skeletalMuscleRatePercent: base.skeletalMuscleRatePercent,
+                boneMassKg: base.boneMassKg,
+                proteinRatePercent: base.proteinRatePercent,
+                proteinMassKg: base.proteinMassKg,
+                basalMetabolicRateKcal: base.basalMetabolicRateKcal
+            )
+            self.biaProgress = 100
+            self.isMeasuringBIA = false
+            self.lastCompletedBIA = rec
+            self.biaStatusMessage = String(format: "Complete — %.1f%% Body Fat", rec.bodyFatPercent)
+            self.store?.addBodyComposition(rec)
+        }
+    }
+
     // MARK: - BLE Alarm Sync (0xB9)
 
     func readBandAlarms() {
@@ -504,6 +603,8 @@ final class VitroBLEManager: NSObject, ObservableObject {
     private func cleanupConnection() {
         demoECGTask?.cancel()
         demoECGTask = nil
+        demoBIATask?.cancel()
+        demoBIATask = nil
         connectedPeripheral = nil
         writeChar = nil
         notifyChar = nil
@@ -515,6 +616,7 @@ final class VitroBLEManager: NSObject, ObservableObject {
         isMeasuringHR = false
         isMeasuringSpO2 = false
         isMeasuringECG = false
+        isMeasuringBIA = false
         isFetchingOrigin = false
         originExpectedSubPackets = 1
         connectionState = central.state == .poweredOn ? .disconnected : .bluetoothOff
@@ -565,8 +667,38 @@ final class VitroBLEManager: NSObject, ObservableObject {
             if let ecgType = cap.ecgType {
                 store?.deviceInfo.ecgType = ecgType
                 log(.rx, hex: hex, note: String(format: "CAPABILITIES pkg=2 ecgType=0x%02X", ecgType))
+            } else if let biaType = cap.bodyCompositionType {
+                store?.deviceInfo.bodyCompositionType = biaType
+                log(.rx, hex: hex, note: String(format: "CAPABILITIES pkg=4 biaType=0x%02X", biaType))
             } else {
                 log(.rx, hex: hex, note: "CAPABILITIES 0xA7 pkg=\(cap.packageNumber)")
+            }
+
+        case .bodyComposition(let bia):
+            if bia.isProgress {
+                biaProgress = min(100, bia.progress)
+                biaLeadOff = bia.leadOff
+                biaStatusMessage = bia.leadOff ? "Place finger firmly on electrode" : "Scanning body composition..."
+                if bia.progress == 0 || bia.progress == 50 || bia.progress == 100 {
+                    log(.rx, hex: hex, note: "BIA_PROGRESS \(bia.progress)% leadOff=\(bia.leadOff)")
+                }
+            } else {
+                biaResultBuffer.append(contentsOf: bia.payload)
+                if let idx = bia.chunkIndex, let total = bia.chunkTotal, idx >= total {
+                    if let rec = VitroProtocol.parseBodyCompositionBuffer(biaResultBuffer) {
+                        lastCompletedBIA = rec
+                        biaProgress = 100
+                        isMeasuringBIA = false
+                        biaStatusMessage = String(format: "Complete — %.1f%% Body Fat", rec.bodyFatPercent)
+                        store?.addBodyComposition(rec)
+                        log(.rx, hex: hex, note: String(format: "BIA_COMPLETE fat=%.1f%% muscle=%.1fkg", rec.bodyFatPercent, rec.muscleMassKg))
+                    } else {
+                        isMeasuringBIA = false
+                        biaStatusMessage = "Incomplete scan data — try again."
+                        log(.rx, hex: hex, note: "BIA_PARSE_FAILED len=\(biaResultBuffer.count)")
+                    }
+                    biaResultBuffer.removeAll()
+                }
             }
 
         case .ecgStatus(let st):

@@ -123,7 +123,7 @@ struct RecoveryView: View {
             .padding(.bottom, 10)
 
             driverRow(
-                title: "HEART RATE VARIABILITY",
+                title: "Heart Rate Variability",
                 value: day.hrvMs > 0 ? "\(day.hrvMs) ms" : "—",
                 baseline: baseHRV.map { String(format: "Avg %.0f ms", $0) } ?? "Day 1 reference",
                 progress: {
@@ -142,7 +142,7 @@ struct RecoveryView: View {
             Divider().overlay(WhoopTheme.divider)
 
             driverRow(
-                title: "RESTING HEART RATE",
+                title: "Resting Heart Rate",
                 value: day.restingHR > 0 ? "\(day.restingHR) bpm" : "—",
                 baseline: baseRHR.map { String(format: "Avg %.0f bpm", $0) } ?? "Day 1 reference",
                 progress: {
@@ -161,7 +161,7 @@ struct RecoveryView: View {
             Divider().overlay(WhoopTheme.divider)
 
             driverRow(
-                title: "SLEEP PERFORMANCE",
+                title: "Sleep Performance",
                 value: day.sleepSession != nil ? "\(day.sleepPerformance)%" : "—",
                 baseline: day.sleepSession != nil ? "Goal 100%" : "Pending overnight sleep",
                 progress: day.sleepSession != nil ? Double(day.sleepPerformance) / 100.0 : 0.0,
@@ -172,35 +172,34 @@ struct RecoveryView: View {
             Divider().overlay(WhoopTheme.divider)
 
             driverRow(
-                title: "BLOOD OXYGEN (SpO₂)",
+                title: "Blood Oxygen (SpO₂)",
                 value: day.avgSpO2 > 0 ? String(format: "%.1f%%", day.avgSpO2) : "—",
                 baseline: "Optimal 95–100%",
                 progress: day.avgSpO2 > 0 ? max(0.1, (day.avgSpO2 - 85.0) / 15.0) : 0.0,
                 color: day.avgSpO2 == 0 ? WhoopTheme.textMuted : (day.avgSpO2 >= 95 ? WhoopTheme.recoveryGreen : WhoopTheme.recoveryRed),
-                icon: "drop.fill",
-                preserveCase: true
+                icon: "drop.fill"
             )
         }
         .whoopCard()
     }
 
-    private func driverRow(title: String, value: String, baseline: String, progress: Double, color: Color, icon: String, preserveCase: Bool = false) -> some View {
+    private func driverRow(title: String, value: String, baseline: String, progress: Double, color: Color, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Image(systemName: icon)
-                    .font(.system(size: 11.5, weight: .bold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundColor(color)
                     .frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
-                        .whoopHeader(color: WhoopTheme.textPrimary, size: 10, preserveCase: preserveCase)
+                        .whoopRowTitle(size: 13)
                     Text(baseline)
-                        .font(.system(size: 10).width(.condensed))
+                        .font(.system(size: 10.5).width(.condensed))
                         .foregroundColor(WhoopTheme.textMuted)
                 }
                 Spacer()
                 Text(value)
-                    .whoopMetric(size: 20, weight: .heavy)
+                    .whoopMetric(size: 20, weight: .semibold)
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {

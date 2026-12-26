@@ -11,6 +11,7 @@ struct DeviceSheetView: View {
     @ObservedObject var ble: VitroBLEManager
     let onOpenECG: () -> Void
     let onOpenAlarms: () -> Void
+    let onOpenBodyComposition: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var showDebugConsole = false
@@ -468,15 +469,44 @@ struct DeviceSheetView: View {
                         .background(WhoopTheme.recoveryGreen.opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("ECG HEART SCREENER")
-                            .whoopHeader(color: WhoopTheme.textPrimary, size: 10)
+                        Text("ECG Heart Screener")
+                            .whoopRowTitle(size: 13)
                         Text("30-sec lead-I waveform & rhythm screening")
                             .font(.system(size: 10.5))
                             .foregroundColor(WhoopTheme.textMuted)
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(WhoopTheme.textMuted)
+                }
+                .padding(10)
+                .background(WhoopTheme.bgElevated)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                WhoopTheme.hapticLight()
+                onOpenBodyComposition()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "figure.arms.open")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(WhoopTheme.stressCyan)
+                        .frame(width: 28, height: 28)
+                        .background(WhoopTheme.stressCyan.opacity(0.14))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Body Composition (BIA)")
+                            .whoopRowTitle(size: 13)
+                        Text("14 metrics: body fat, muscle, water & BMR")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(WhoopTheme.textMuted)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(WhoopTheme.textMuted)
                 }
                 .padding(10)
@@ -491,14 +521,14 @@ struct DeviceSheetView: View {
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "alarm.fill")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(WhoopTheme.sleepBlue)
                         .frame(width: 28, height: 28)
                         .background(WhoopTheme.sleepBlue.opacity(0.14))
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("HAPTIC ALARMS & iOS CLOCK SYNC")
-                            .whoopHeader(color: WhoopTheme.textPrimary, size: 10, preserveCase: true)
+                        Text("Haptic Alarms & iOS Clock Sync")
+                            .whoopRowTitle(size: 13)
                         Text("Wrist vibration + iOS AlarmKit & Shortcuts bridge")
                             .font(.system(size: 10.5))
                             .foregroundColor(WhoopTheme.textMuted)

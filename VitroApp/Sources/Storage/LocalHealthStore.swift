@@ -10,6 +10,7 @@ final class LocalHealthStore: ObservableObject {
     @Published var deviceInfo: BandDeviceInfo = BandDeviceInfo()
     @Published var ecgRecordings: [ECGRecording] = []
     @Published var alarms: [VitroAlarm] = []
+    @Published var bodyCompositions: [BodyCompositionRecord] = []
     @Published var selectedDateKey: String = DateKeyFormatter.key(for: Date())
     @Published var isDemoMode: Bool = true
 
@@ -23,23 +24,26 @@ final class LocalHealthStore: ObservableObject {
         var deviceInfo: BandDeviceInfo
         var ecgRecordings: [ECGRecording]
         var alarms: [VitroAlarm]
+        var bodyCompositions: [BodyCompositionRecord]
 
         init(
             summaries: [DailySummary],
             profile: UserProfile,
             deviceInfo: BandDeviceInfo,
             ecgRecordings: [ECGRecording] = [],
-            alarms: [VitroAlarm] = []
+            alarms: [VitroAlarm] = [],
+            bodyCompositions: [BodyCompositionRecord] = []
         ) {
             self.summaries = summaries
             self.profile = profile
             self.deviceInfo = deviceInfo
             self.ecgRecordings = ecgRecordings
             self.alarms = alarms
+            self.bodyCompositions = bodyCompositions
         }
 
         private enum CodingKeys: String, CodingKey {
-            case summaries, profile, deviceInfo, ecgRecordings, alarms
+            case summaries, profile, deviceInfo, ecgRecordings, alarms, bodyCompositions
         }
 
         init(from decoder: Decoder) throws {
@@ -49,6 +53,7 @@ final class LocalHealthStore: ObservableObject {
             deviceInfo = try c.decodeIfPresent(BandDeviceInfo.self, forKey: .deviceInfo) ?? BandDeviceInfo()
             ecgRecordings = try c.decodeIfPresent([ECGRecording].self, forKey: .ecgRecordings) ?? []
             alarms = try c.decodeIfPresent([VitroAlarm].self, forKey: .alarms) ?? []
+            bodyCompositions = try c.decodeIfPresent([BodyCompositionRecord].self, forKey: .bodyCompositions) ?? []
         }
     }
 
@@ -68,6 +73,9 @@ final class LocalHealthStore: ObservableObject {
             }
             if alarms.isEmpty {
                 alarms = [Self.generateDemoAlarm()]
+            }
+            if bodyCompositions.isEmpty {
+                bodyCompositions = [Self.generateDemoBodyComposition(profile: profile)]
             }
         }
     }
@@ -98,6 +106,7 @@ final class LocalHealthStore: ObservableObject {
             summaries = Self.generateDemoHistory(profile: profile)
             if ecgRecordings.isEmpty { ecgRecordings = [Self.generateDemoECG()] }
             if alarms.isEmpty { alarms = [Self.generateDemoAlarm()] }
+            if bodyCompositions.isEmpty { bodyCompositions = [Self.generateDemoBodyComposition(profile: profile)] }
         } else {
             load()
         }
@@ -110,6 +119,7 @@ final class LocalHealthStore: ObservableObject {
         summaries = []
         ecgRecordings = []
         alarms = []
+        bodyCompositions = []
         save()
     }
 
@@ -320,10 +330,30 @@ final class LocalHealthStore: ObservableObject {
         return enabled.first
     }
 
+    // MARK: - Body Composition Records (BIA)
+
+    func addBodyComposition(_ record: BodyCompositionRecord) {
+        bodyCompositions.insert(record, at: 0)
+        if bodyCompositions.count > 100 {
+            bodyCompositions.removeLast(bodyCompositions.count - 100)
+        }
+        if !isDemoMode {
+            save()
+        }
+    }
+
+    func deleteBodyComposition(id: UUID) {
+        bodyCompositions.removeAll { $0.id == id }
+        if !isDemoMode {
+            save()
+        }
+    }
+
     func clearAllData() {
         summaries = []
         ecgRecordings = []
         alarms = []
+        bodyCompositions = []
         deviceInfo = BandDeviceInfo()
         try? FileManager.default.removeItem(at: fileURL)
     }
@@ -334,7 +364,8 @@ final class LocalHealthStore: ObservableObject {
             profile: profile,
             deviceInfo: deviceInfo,
             ecgRecordings: ecgRecordings,
-            alarms: alarms
+            alarms: alarms,
+            bodyCompositions: bodyCompositions
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -420,7 +451,8 @@ final class LocalHealthStore: ObservableObject {
             profile: profile,
             deviceInfo: deviceInfo,
             ecgRecordings: ecgRecordings,
-            alarms: alarms
+            alarms: alarms,
+            bodyCompositions: bodyCompositions
         )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -439,6 +471,7 @@ final class LocalHealthStore: ObservableObject {
             deviceInfo = state.deviceInfo
             ecgRecordings = state.ecgRecordings
             alarms = state.alarms
+            bodyCompositions = state.bodyCompositions
             // Recompute derived scores on load so formula upgrades fix cached summaries immediately
             for i in summaries.indices {
                 if !summaries[i].originRecords.isEmpty {
@@ -500,6 +533,40 @@ final class LocalHealthStore: ObservableObject {
             label: "Morning Wake",
             syncToBand: true,
             syncToIOS: true
+        )
+    }
+
+    static func generateDemoBodyComposition(profile: UserProfile) -> BodyCompositionRecord {
+        let w = Double(max(40, profile.weightKg))
+        let hM = Double(max(120, profile.heightCm)) / 100.0
+        let bmi = ((w / (hM * hM)) * 10.0).rounded() / 10.0
+        let fatPct = profile.isMale ? 15.8 : 23.4
+        let fatMass = ((w * fatPct / 100.0) * 10.0).rounded() / 10.0
+        let leanMass = ((w - fatMass) * 10.0).rounded() / 10.0
+        let waterPct = profile.isMale ? 59.2 : 53.6
+        let waterMass = ((w * waterPct / 100.0) * 10.0).rounded() / 10.0
+        let muscleMass = ((leanMass * 0.56) * 10.0).rounded() / 10.0
+        let muscleRate = ((muscleMass / w * 100.0) * 10.0).rounded() / 10.0
+        let boneMass = ((w * 0.042) * 10.0).rounded() / 10.0
+        let proteinPct = 17.6
+        let proteinMass = ((w * proteinPct / 100.0) * 10.0).rounded() / 10.0
+        let bmr = ((10.0 * w + 6.25 * Double(profile.heightCm) - 5.0 * Double(profile.age) + (profile.isMale ? 5.0 : -161.0))).rounded()
+        return BodyCompositionRecord(
+            timestamp: Date().addingTimeInterval(-3600 * 6),
+            bmi: bmi,
+            bodyFatPercent: fatPct,
+            fatMassKg: fatMass,
+            leanBodyMassKg: leanMass,
+            muscleRatePercent: muscleRate,
+            muscleMassKg: muscleMass,
+            subcutaneousFatPercent: ((fatPct * 0.72) * 10.0).rounded() / 10.0,
+            bodyWaterPercent: waterPct,
+            waterMassKg: waterMass,
+            skeletalMuscleRatePercent: ((muscleRate * 0.88) * 10.0).rounded() / 10.0,
+            boneMassKg: boneMass,
+            proteinRatePercent: proteinPct,
+            proteinMassKg: proteinMass,
+            basalMetabolicRateKcal: bmr
         )
     }
 

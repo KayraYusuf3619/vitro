@@ -355,4 +355,88 @@ final class VitroProtocolTests: XCTestCase {
         XCTAssertEqual(parsed[1].repeatWeekdays, [6, 7])
         XCTAssertEqual(parsed[1].label, "Weekend")
     }
+
+    func testBodyCompositionCommandCapabilitiesAnd14MetricDecode() {
+        let startCmd = VitroProtocol.makeBodyCompositionCommand(start: true)
+        XCTAssertEqual(startCmd.count, 20)
+        XCTAssertEqual(Array(startCmd.prefix(3)), [0x93, 0x04, 0x01])
+
+        let stopCmd = VitroProtocol.makeBodyCompositionCommand(start: false)
+        XCTAssertEqual(Array(stopCmd.prefix(3)), [0x93, 0x04, 0x02])
+
+        // 0xA7 package 4 with bodyCompositionType = 1 at index 2
+        var cap4 = [UInt8](repeating: 0, count: 20)
+        cap4[0] = 0xA7
+        cap4[2] = 0x01
+        cap4[19] = 0x04
+        guard case .capabilities(let cap) = VitroProtocol.decode(Data(cap4)) else {
+            return XCTFail("Expected capabilities pkg 4")
+        }
+        XCTAssertEqual(cap.packageNumber, 4)
+        XCTAssertEqual(cap.bodyCompositionType, 1)
+
+        // Progress frame (0x93 0x04 0x01 0x00 progress=65 lead=0)
+        let prog = Data([0x93, 0x04, 0x01, 0x00, 65, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        guard case .bodyComposition(let biaProg) = VitroProtocol.decode(prog) else {
+            return XCTFail("Expected bodyComposition progress")
+        }
+        XCTAssertTrue(biaProg.isProgress)
+        XCTAssertEqual(biaProg.progress, 65)
+        XCTAssertFalse(biaProg.leadOff)
+
+        // Build 30-byte buffer with 14 UInt16LE metrics (x10) starting at offset 2
+        var buf: [UInt8] = [0xA1, 0x1C]
+        let rawValues: [UInt16] = [
+            241,  // BMI 24.1
+            165,  // Body Fat 16.5%
+            129,  // Fat Mass 12.9 kg
+            651,  // Lean Mass 65.1 kg
+            468,  // Muscle Rate 46.8%
+            365,  // Muscle Mass 36.5 kg
+            118,  // Subcutaneous Fat 11.8%
+            584,  // Body Water 58.4%
+            456,  // Water Mass 45.6 kg
+            412,  // Skeletal Muscle 41.2%
+            33,   // Bone Mass 3.3 kg
+            174,  // Protein Rate 17.4%
+            136,  // Protein Mass 13.6 kg
+            17850 // BMR 1785.0 kcal
+        ]
+        for v in rawValues {
+            buf.append(UInt8(v & 0xFF))
+            buf.append(UInt8((v >> 8) & 0xFF))
+        }
+        guard let rec = VitroProtocol.parseBodyCompositionBuffer(buf) else {
+            return XCTFail("Expected BodyCompositionRecord")
+        }
+        XCTAssertEqual(rec.bmi, 24.1, accuracy: 0.01)
+        XCTAssertEqual(rec.bodyFatPercent, 16.5, accuracy: 0.01)
+        XCTAssertEqual(rec.fatMassKg, 12.9, accuracy: 0.01)
+        XCTAssertEqual(rec.leanBodyMassKg, 65.1, accuracy: 0.01)
+        XCTAssertEqual(rec.muscleRatePercent, 46.8, accuracy: 0.01)
+        XCTAssertEqual(rec.muscleMassKg, 36.5, accuracy: 0.01)
+        XCTAssertEqual(rec.subcutaneousFatPercent, 11.8, accuracy: 0.01)
+        XCTAssertEqual(rec.bodyWaterPercent, 58.4, accuracy: 0.01)
+        XCTAssertEqual(rec.waterMassKg, 45.6, accuracy: 0.01)
+        XCTAssertEqual(rec.skeletalMuscleRatePercent, 41.2, accuracy: 0.01)
+        XCTAssertEqual(rec.boneMassKg, 3.3, accuracy: 0.01)
+        XCTAssertEqual(rec.proteinRatePercent, 17.4, accuracy: 0.01)
+        XCTAssertEqual(rec.proteinMassKg, 13.6, accuracy: 0.01)
+        XCTAssertEqual(rec.basalMetabolicRateKcal, 1785.0, accuracy: 0.01)
+    }
+
+    @MainActor
+    func testGeminiDefaultModelFormattingAndBIACoachContext() {
+        XCTAssertEqual(AIProvider.gemini.defaultModel, "gemini-3.5-flash-lite")
+        XCTAssertEqual(WhoopTheme.formatInt(10000), "10,000")
+        XCTAssertEqual(WhoopTheme.formatInt(1850), "1,850")
+
+        let store = LocalHealthStore()
+        store.bodyCompositions = [LocalHealthStore.generateDemoBodyComposition(profile: store.profile)]
+        store.deviceInfo.macAddress = "AA:BB:CC:DD:EE:FF"
+        let ctx = AICoachService.buildPhysiologyContext(store: store)
+        XCTAssertTrue(ctx.contains("LATEST BODY COMPOSITION"))
+        XCTAssertTrue(ctx.contains("Body Fat"))
+        XCTAssertFalse(ctx.contains("AA:BB:CC:DD:EE:FF"))
+    }
 }

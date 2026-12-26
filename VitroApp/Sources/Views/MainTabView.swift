@@ -41,6 +41,7 @@ struct MainTabView: View {
     @State private var showProfileSheet = false
     @State private var showECG = false
     @State private var showAlarms = false
+    @State private var showBodyComposition = false
     @State private var pendingCoachPrompt: String? = nil
 
     var body: some View {
@@ -55,7 +56,8 @@ struct MainTabView: View {
                         onOpenDevice: { showDeviceSheet = true },
                         onOpenProfile: { showProfileSheet = true },
                         onOpenECG: { showECG = true },
-                        onOpenAlarms: { showAlarms = true }
+                        onOpenAlarms: { showAlarms = true },
+                        onOpenBodyComposition: { showBodyComposition = true }
                     )
                 case .sleep:
                     SleepView(
@@ -75,7 +77,8 @@ struct MainTabView: View {
                         coach: coach,
                         pendingPrompt: $pendingCoachPrompt,
                         onOpenDevice: { showDeviceSheet = true },
-                        onOpenECG: { showECG = true }
+                        onOpenECG: { showECG = true },
+                        onOpenBodyComposition: { showBodyComposition = true }
                     )
                 }
             }
@@ -99,6 +102,12 @@ struct MainTabView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         showAlarms = true
                     }
+                },
+                onOpenBodyComposition: {
+                    showDeviceSheet = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        showBodyComposition = true
+                    }
                 }
             )
         }
@@ -107,6 +116,18 @@ struct MainTabView: View {
         }
         .sheet(isPresented: $showAlarms) {
             AlarmManagerView(store: store, ble: ble, alarmSync: alarmSync)
+        }
+        .fullScreenCover(isPresented: $showBodyComposition) {
+            BodyCompositionView(
+                store: store,
+                ble: ble,
+                onAskCoach: { prompt in
+                    pendingCoachPrompt = prompt
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        selectedTab = .coach
+                    }
+                }
+            )
         }
         .fullScreenCover(isPresented: $showECG) {
             ECGView(
